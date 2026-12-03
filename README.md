@@ -11,6 +11,7 @@
 [![Open VSX](https://img.shields.io/open-vsx/v/freerave/dotshare?label=Open%20VSX&color=a60ee5)](https://open-vsx.org/extension/freerave/dotshare)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/kareem2099/DotShare/blob/master/LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/kareem2099/DotShare?style=flat&logo=github)](https://github.com/kareem2099/DotShare)
+[![DotShare MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/kareem2099/DotShare/badges/score.svg)](https://glama.ai/mcp/servers/kareem2099/DotShare)
 
 [Install](#-install) · [MCP quick start](#quick-start-for-ai-agents) · [Publishing Library](docs/PUBLISHING_LIBRARY.md) · [Changelog](CHANGELOG.md) · [Website](https://dotsuite.dev/en/product/dotshare)
 
