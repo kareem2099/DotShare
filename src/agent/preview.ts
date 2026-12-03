@@ -172,9 +172,17 @@ export class PostPlanner {
                     // Separate messages preserve a receipt for each image; an album is not implied.
                     if (media.length > 1) result.warnings.push(`${id}: images are sent as separate messages, with the caption on the first.`);
                 }
-                const parts = explicit || (input.autoSplit && config.supportsThreads
-                    ? splitThread(text, account.platform, limit).map((part, i) => ({ text: part, media: i === 0 ? media : [] }))
-                    : [{ text, media }]);
+                // The account's saved footer goes at the end of the last post, once.
+                const footer = input.addFooter === false || account.platform === 'devto' ? undefined : account.footer;
+                const addFooter = footer !== undefined && ![text, ...(explicit || []).map(part => part.text)].some(value => value.includes(footer));
+                const withFooter = (value: string): string => value.trim() ? `${value.trimEnd()}\n\n${footer}` : footer!;
+                const body = addFooter && !explicit ? withFooter(text) : text;
+                const parts = explicit
+                    ? explicit.map((part, i) => addFooter && i === explicit.length - 1 ? { ...part, text: withFooter(part.text) } : part)
+                    : input.autoSplit && config.supportsThreads
+                        ? splitThread(body, account.platform, limit).map((part, i) => ({ text: part, media: i === 0 ? media : [] }))
+                        : [{ text: body, media }];
+                if (addFooter) result.warnings.push(`${id}: the account's saved footer was added${parts.length > 1 ? ' to the last post' : ''}. Use addFooter: false to leave it out.`);
                 const posts = parts.map(part => {
                     if (!part.text.trim() && !part.media.length) throw new Error('An empty post cannot be published.');
                     if (part.media.length > maxMedia) throw new Error(`At most ${maxMedia} images are supported per post.`);

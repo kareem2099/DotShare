@@ -42,6 +42,12 @@ Account setup prompts hide typed credentials. Enter platform secrets in your
 terminal prompts. Existing VS Code accounts are not automatically copied.
 Multiple accounts on one platform use
 different IDs. To replace an account's credentials, run `accounts add` with its ID.
+`accounts footer <id> "<text>"` saves text added to the end of every post from that
+account, such as hashtags or a signature line; `accounts footer <id> --clear` removes
+it. Preview adds the footer to the last post (or before an automatic split), counts it
+toward the limit and shows it, so the approved text is what gets published. It's
+skipped when the text already contains it, for Dev.to articles, and when a post sets
+`addFooter: false`. Reconnecting an account keeps its footer.
 `accounts remove <id>` removes the local account and deletes its credential from the OS keyring.
 It does not revoke the token on the platform. Expired/revoked platform tokens must
 be replaced using `accounts add`, or `accounts connect` for LinkedIn and X.
@@ -602,6 +608,18 @@ not platform credentials or full post bodies.
 - A timeout can occur after a platform accepted a post. `needs_review`, `uncertain`,
   and stale `running` operations require inspection of the destination, not an
   automatic retry with a new ID. Already published parts are not rolled back.
+- Some failures prove nothing was sent: the connection never opened (DNS failure, no
+  network route, connection refused, a connect timeout, a bad TLS certificate), the
+  platform refused the request (400, 401, 403, 404, 413, 422, 429), or the step that
+  failed came before the post itself (signing in, uploading media). Those accounts are
+  `not_sent` and the operation is `failed` (draft status `Failed`), with a plain reason
+  in each account's `error`. Publishing again with the **same** requestId retries only
+  those accounts and continues a thread after its last published part (Mastodon,
+  Bluesky and X with your own token; a partial Telegram, LinkedIn first comment or
+  Discord delivery stays `needs_review`). A `Failed` draft that posted nothing anywhere
+  can also be edited, previewed again and published with a new requestId.
+- Every request that creates a post times out after 60 seconds, and each media upload
+  after 5 minutes, so a dead connection can't hang a publish.
 - To intentionally publish the same content again, provide a new user-authorized ID.
 - `operation <requestId>` and `history` recover local results. Credentials must be
   available for all target accounts before the first publication starts.

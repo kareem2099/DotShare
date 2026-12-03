@@ -13,7 +13,8 @@ import { AgentCloud, CloudDraftPost } from './cloud';
 import { PLATFORM_CONFIGS } from '../platforms/platform-config';
 
 export const draftIdSchema = z.uuid();
-export const draftStatusSchema = z.enum(['Draft', 'Preview', 'Publishing', 'Published', 'NeedsReview', 'SavedRemotely', 'Scheduled']);
+/** `Failed`: nothing (or not the rest of a thread) was sent; publish again with the same requestId. */
+export const draftStatusSchema = z.enum(['Draft', 'Preview', 'Publishing', 'Published', 'Failed', 'NeedsReview', 'SavedRemotely', 'Scheduled']);
 const revisionSchema = z.number().int().positive();
 export const draftContentSchema = postSchema.extend({ accountIds: z.array(accountIdSchema).max(20).default([]) });
 const patchSchema = z.object({
@@ -79,7 +80,7 @@ export class AgentDrafts {
             if (record.preview && (record.preview.revision !== record.revision || !matchesFingerprint(record.preview.contentHash, record.content) || !record.preview.plan.valid)) throw new Error();
             if (record.status !== 'Draft' && !record.preview) throw new Error();
             if (record.publication && (!record.preview || record.publication.revision !== record.revision || record.publication.previewId !== record.preview.id)) throw new Error();
-            if (['Publishing', 'Published', 'NeedsReview', 'SavedRemotely', 'Scheduled'].includes(record.status) && !record.publication) throw new Error();
+            if (['Publishing', 'Published', 'Failed', 'NeedsReview', 'SavedRemotely', 'Scheduled'].includes(record.status) && !record.publication) throw new Error();
             return record;
         } catch (error) {
             if (error instanceof StorageSecurityError) throw error;
@@ -106,7 +107,7 @@ export class AgentDrafts {
         if (!operation) return record.status;
         if (operation.kind === 'schedule') return operation.status === 'completed' ? 'Scheduled' : operation.status === 'needs_review' ? 'NeedsReview' : 'Publishing';
         if (operation.status === 'completed') return record.content.article?.published === false && record.preview?.plan.targets.every(target => target.platform === 'devto') ? 'SavedRemotely' : 'Published';
-        return operation.status === 'needs_review' ? 'NeedsReview' : 'Publishing';
+        return operation.status === 'needs_review' ? 'NeedsReview' : operation.status === 'failed' ? 'Failed' : 'Publishing';
     }
     private view(record: DraftRecord): DraftView {
         const operation = this.operation(record);
@@ -184,8 +185,17 @@ export class AgentDrafts {
     private revision(record: DraftRecord, expected: number): void {
         if (record.revision !== expected) throw new Error(`Draft revision changed (current: ${record.revision}). Read the draft again before editing, previewing or publishing.`);
     }
+    /**
+     * A draft with a publication attempt is locked, except when that attempt failed
+     * without posting anything anywhere: then it can be edited and previewed again, and
+     * the next publish needs a new requestId (the failed one stays in the history).
+     */
     private editable(record: DraftRecord): void {
-        if (record.publication) throw new Error('This draft has a publication attempt. Inspect its operation; do not edit or republish it with a new request ID. Create a new draft only for a separately authorized action.');
+        if (!record.publication) return;
+        const operation = this.operation(record);
+        if (operation?.status === 'failed' && operation.results.every(result => !result.receipts.length)) return;
+        if (operation?.status === 'failed') throw new Error('Part of this draft was already posted. Publish it again with the same requestId to continue; it can\'t be edited.');
+        throw new Error('This draft has a publication attempt. Inspect its operation; do not edit or republish it with a new request ID. Create a new draft only for a separately authorized action.');
     }
     update(value: unknown): DraftView {
         const input = updateDraftSchema.parse(value);
@@ -198,7 +208,7 @@ export class AgentDrafts {
             if (content.overrides === null) content.overrides = {};
             record.content = draftContentSchema.parse(content); this.contentSize(record.content);
             if (input.title !== undefined) record.title = input.title;
-            record.revision++; record.status = 'Draft'; delete record.preview; delete record.validation;
+            record.revision++; record.status = 'Draft'; delete record.preview; delete record.validation; delete record.publication;
             this.save(record); return this.view(record);
         });
     }
@@ -221,6 +231,7 @@ export class AgentDrafts {
         } catch (error) { plan = { valid: false, targets: [], errors: [safeError(error)], warnings: [] }; }
         return this.locked(initial.id, () => {
             const record = this.read(initial.id); this.revision(record, initial.revision); this.editable(record);
+            delete record.publication;
             if (snapshot) { record.preview = snapshot; record.status = 'Preview'; delete record.validation; }
             else { delete record.preview; record.validation = plan; record.status = 'Draft'; }
             this.save(record); return this.view(record);

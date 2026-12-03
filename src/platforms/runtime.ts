@@ -9,5 +9,7 @@ export interface PublicationReceipt {
     id: string;
     url?: string;
     uri?: string;
+    /** Bluesky's content hash, needed to reply to this post when a thread is resumed. */
+    cid?: string;
 }
 export type PublicationObserver = (receipt: PublicationReceipt) => void;

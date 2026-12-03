@@ -58,6 +58,19 @@ it('reports zero accounts and disabled images as actionable warnings rather than
     expect(result.checks.find(check => check.id === 'accounts')?.status).toBe('warn');
     expect(result.checks.find(check => check.id === 'media-roots')?.fix).toContain('--media-root');
 });
+it('does not call Claude Code or generic images disabled when it cannot read their configuration', async () => {
+    for (const client of ['claude', 'generic'] as const) {
+        const roots = (await runDoctor({ client }, context())).checks.find(check => check.id === 'media-roots');
+        expect(roots?.status).toBe('warn');
+        expect(roots?.message).toContain('not inspected');
+        expect(roots?.message).not.toContain('disabled');
+    }
+    const claude = await runDoctor({ client: 'claude' }, context());
+    expect(claude.checks.find(check => check.id === 'media-roots')?.fix).toContain('claude mcp get dotshare');
+    // Roots in doctor's own environment are still validated.
+    const withRoots = await runDoctor({ client: 'claude' }, { ...context(), environment: { DOTSHARE_MEDIA_ROOTS: directory } });
+    expect(withRoots.checks.find(check => check.id === 'media-roots')?.status).toBe('pass');
+});
 it('does not call skipped connectivity verified', async () => {
     probe.mockClear();
     const result = await runDoctor({ config: file, skipMcp: true }, context());

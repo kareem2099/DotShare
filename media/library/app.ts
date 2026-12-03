@@ -167,12 +167,18 @@ function partsEditor(parent: HTMLElement, initial: { text: string; media: string
     paint();
     return { read: () => values.map(part => ({ ...part })), add: () => { if (values.length < 100) { values.push({ text: '', media: [] }); changed(); paint(); } } };
 }
+/** Failed means nothing was sent (or only the start of a thread): publishing again retries it. */
+const retryable = (current: DraftView): boolean => current.status === 'Failed' && !!current.publication;
+/** A failed attempt that posted nothing anywhere leaves the draft editable. */
+const postedSomething = (current: DraftView): boolean => (current.publication?.deliveries || []).some(delivery => delivery.receipts.length > 0);
+const isLocked = (current: DraftView): boolean => !!current.publication && !(retryable(current) && !postedSomething(current));
+const canPublish = (current: DraftView): boolean => retryable(current) || (current.status === 'Preview' && !current.publication);
 function syncDraftActions(): void {
     const preview = byId<HTMLButtonElement>('preview-draft'); const publish = byId<HTMLButtonElement>('publish-draft'); const save = byId<HTMLButtonElement>('save-draft');
     if (!draft || !preview) return;
-    const locked = !!draft.publication;
+    const locked = isLocked(draft);
     preview.disabled = locked || !!dirty || !supported('preview_draft');
-    publish.disabled = locked || !!dirty || draft.status !== 'Preview' || !supported('publish_draft');
+    publish.disabled = !!dirty || !canPublish(draft) || !supported('publish_draft');
     save.disabled = locked || dirty !== 'draft' || !supported('update_draft');
 }
 function renderDraft(): void {
@@ -220,24 +226,33 @@ function renderDraft(): void {
         clean(); await openItem(current.id); notice('Changes saved. Prepare a new preview before publishing.', 'success');
     }));
     byId('preview-draft').addEventListener('click', () => void action(async () => {
-        if (dirty || current.publication) return;
+        if (dirty || isLocked(current)) return;
         await tool('preview_draft', { draftId: current.id, expectedRevision: current.revision });
         await openItem(current.id); if (draft?.status === 'Preview') notice('Preview saved. Nothing has been published.', 'success');
     }));
     byId('publish-draft').addEventListener('click', () => void action(async () => {
-        if (dirty || current.publication || current.status !== 'Preview' || !current.preview) return;
+        if (dirty || !canPublish(current) || !current.preview) return;
         persisted.requests ||= {};
         const previous = persisted.requests[current.id];
-        const requestId = previous?.revision === current.revision && previous.previewId === current.preview.id ? previous.requestId : crypto.randomUUID();
+        // A retry reuses the failed attempt's request ID, so only what wasn't sent goes out.
+        const requestId = retryable(current) ? current.publication!.requestId
+            : previous?.revision === current.revision && previous.previewId === current.preview.id ? previous.requestId : crypto.randomUUID();
         persisted.requests[current.id] = { revision: current.revision, previewId: current.preview.id, requestId }; persist();
         await tool('publish_draft', { draftId: current.id, expectedRevision: current.revision, previewId: current.preview.id, requestId });
-        await openItem(current.id); notice(draft?.status === 'Published' ? 'Publication completed. See each account’s receipts below.' : 'Check the saved outcome and receipts below.', draft?.status === 'Published' ? 'success' : 'warning');
+        await openItem(current.id);
+        notice(draft?.status === 'Published' ? 'Publication completed. See each account’s receipts below.'
+            : draft?.status === 'Failed' ? 'It wasn’t sent. The reason is below; you can publish again.' : 'Check the saved outcome and receipts below.', draft?.status === 'Published' ? 'success' : 'warning');
     }));
     byId('recover-draft').addEventListener('click', () => void action(() => openItem(current.id)));
     if (current.publication) {
         byId('draft-locked').hidden = false;
-        byId('draft-locked').textContent = current.status === 'Published' ? 'This saved version was published. Its content is kept with the receipts.' : current.status === 'Scheduled' ? 'This saved version is scheduled on DotSuite. Cancel it from the DotSuite dashboard or with cancel_scheduled_post.' : 'This draft has a publication attempt. Inspect its saved outcome and destination accounts before taking further action. It will not be resent automatically.';
-        shared.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>('input,textarea,button').forEach(input => { input.disabled = true; });
+        byId('draft-locked').textContent = current.status === 'Published' ? 'This saved version was published. Its content is kept with the receipts.'
+            : current.status === 'Scheduled' ? 'This saved version is scheduled on DotSuite. Cancel it from the DotSuite dashboard or with cancel_scheduled_post.'
+                : retryable(current) ? postedSomething(current)
+                    ? 'Part of this was posted, and the rest wasn’t sent. Publish again to continue from where it stopped; it can’t be edited.'
+                    : 'Nothing was posted. Publish again to retry, or edit the draft and prepare a new preview.'
+                    : 'This draft has a publication attempt. Inspect its saved outcome and destination accounts before taking further action. It will not be resent automatically.';
+        if (isLocked(current)) shared.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>('input,textarea,button').forEach(input => { input.disabled = true; });
     }
     renderVariants(); renderReview(); syncDraftActions();
 }
@@ -254,7 +269,7 @@ function renderVariants(): void {
     content.append(el('p', `${version.platform} · ${version.source === 'base' ? 'Uses shared content' : 'Custom account version'}`, 'hint'));
     postsView(content, version.posts || [{ text: version.text, media: version.media }]);
     content.append(el('p', `${version.characterCounts.join(' / ')} characters · ${version.characterLimit} per post (${version.limitSource === 'saved-preview' ? 'saved preview limit' : 'default; verify in preview'})`, 'hint'));
-    if (draft.publication || !supported('set_draft_variant')) return;
+    if (isLocked(draft) || !supported('set_draft_variant')) return;
     const controls = el('div', undefined, 'actions');
     const edit = button('Customize this version', () => { if (dirty) { notice('Save or discard your current changes first.', 'warning'); return; } editVariant(version.accountId); });
     controls.append(edit);
@@ -317,7 +332,8 @@ function renderReview(): void {
             parent.append(block);
         }
     }
-    byId('publish-draft').hidden = current.status !== 'Preview' || !!current.publication || !supported('publish_draft');
+    byId('publish-draft').hidden = !canPublish(current) || !supported('publish_draft');
+    byId('publish-draft').textContent = retryable(current) ? 'Publish again' : 'Publish this saved preview';
     byId('recover-draft').hidden = !current.publication;
 }
 function renderTemplate(): void {

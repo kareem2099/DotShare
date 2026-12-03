@@ -5,10 +5,11 @@ record is how you find out what happened without posting twice.
 
 | What happened | Do | Never |
 |---|---|---|
+| `Failed` (accounts `not_sent`): nothing was sent, or only the first parts of a thread. The error says why: no network, DNS, the platform refused (sign-in, rate limit), an upload failed | tell the user the reason in plain words; once they say go, publish again with the **same** `requestId`. It retries only what wasn't sent and continues a thread from where it stopped. If nothing was posted anywhere, the draft can also be edited, previewed again and published with a new `requestId` | use a new `requestId` without editing, or retry on your own without the user |
 | Timeout or disconnect | `get_operation { requestId }`, or retry with the **same** `requestId` and content: it returns the existing result without posting again | retry with a new ID |
-| `needs_review` / `NeedsReview` / a `running` that stays | show the user which parts went out (their links) and ask them to check those accounts | retry, or start a new ID on your own |
+| `needs_review` / `NeedsReview` / a `running` that stays: it **may** have been posted | show the user which parts went out (their links) and ask them to check those accounts | retry, or start a new ID on your own |
 | Error before publishing (preview errors, missing credentials, budget) | fix the cause, preview again, ask again | publish without a new preview |
-| Some accounts posted, one failed | report each account; offer to post only the failed one, as a new draft for that account | re-post to the accounts that succeeded |
+| Some accounts posted, one failed | report each account. If the operation is `failed`, publishing again with the same `requestId` sends only the failed account. If it's `needs_review`, offer a new draft for just that account, after the user checks it | re-post to the accounts that succeeded |
 | Reusing an ID with different content | it fails by design; use a new ID only for a new approved action | change the ID to force it through |
 
 After a restart, `list_history` and `list_drafts` show what happened.

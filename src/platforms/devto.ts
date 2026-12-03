@@ -1,6 +1,7 @@
 import axios from 'axios';
 import * as path from 'path';
 import { Logger } from '../utils/Logger';
+import { POST_TIMEOUT_MS, failure, markNotSent } from './delivery';
 
 export interface DevToArticleData {
     title: string;
@@ -117,6 +118,8 @@ export async function shareToDevTo(
         series?: string;
     }
 ): Promise<{ url: string; id: number }> {
+    // Until the article request goes out, a failure has posted nothing.
+    let posting = false;
     try {
         // 1. Extract title and body from markdown
         const { title, body } = extractTitleFromMarkdown(articleData.text);
@@ -168,6 +171,7 @@ export async function shareToDevTo(
         };
 
         // 5. Post the article
+        posting = true;
         const response = await axios.post(
             'https://dev.to/api/articles',
             payload,
@@ -176,6 +180,7 @@ export async function shareToDevTo(
                     'api-key':      apiKey,
                     'Content-Type': 'application/json',
                 },
+                timeout: POST_TIMEOUT_MS,
             }
         );
 
@@ -191,7 +196,7 @@ export async function shareToDevTo(
             : error instanceof Error ? error.message : String(error);
 
         Logger.error('Error posting to Dev.to:', msg);
-        throw new Error(`Failed to post to Dev.to: ${msg}`);
+        throw failure(`Failed to post to Dev.to: ${msg}`, posting ? error : markNotSent(error));
     }
 }
 

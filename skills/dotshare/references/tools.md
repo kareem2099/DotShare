@@ -19,9 +19,14 @@ Used by `create_draft` (under `content`), `preview_post` and `publish_post`:
   autoSplit: false,     // true: split long `text` into numbered parts mechanically
   firstComment: "…",    // LinkedIn only, ≤1250: posted right after, e.g. the link
   overrides: { "<accountId>": { text?, media?, posts?, firstComment? } },
+  addFooter: false,     // optional: leave out the accounts' saved footers this time
   article: { title, tags, published, description?, series?, canonicalUrl?, coverImage? }  // Dev.to
 }
 ```
+
+An account can have a saved footer (`footer` in `list_accounts`), such as hashtags
+or a signature line. Preview adds it to the end of the last post unless the text
+already contains it, and counts it toward the limit. Don't add it yourself.
 
 Use either `posts` or `text`/`media`, not both. Prefer `posts` when you wrote the
 thread; `autoSplit` only for long text the user wants split as is. Media paths are
@@ -41,8 +46,10 @@ Dev.to takes public HTTPS image URLs.
 | `publish_draft { draftId, expectedRevision, previewId, requestId }` | posts exactly that preview, once | **yes** |
 
 Draft statuses: `Draft` → `Preview` → `Published` (public), `SavedRemotely` (a Dev.to
-draft), `Scheduled`, or `NeedsReview` (see recovery.md). `Published`, `Publishing`
-and `NeedsReview` drafts can't be edited.
+draft), `Scheduled`, `Failed` (nothing sent, or only the first parts of a thread:
+publish again with the same `requestId`) or `NeedsReview` (may have been posted; see
+recovery.md). `Published`, `Publishing` and `NeedsReview` drafts can't be edited; a
+`Failed` draft can only if nothing was posted anywhere.
 
 `requestId`: one per approved action, letters, digits, `.`, `_`, `-`, up to 100
 characters, for example `launch-2026-11-11-1`. Reuse it only to retry the same action.

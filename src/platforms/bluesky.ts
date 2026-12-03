@@ -2,13 +2,16 @@ import axios from 'axios';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Logger } from '../utils/Logger';
-import { PublicationObserver } from './runtime';
+import { PublicationObserver, PublicationReceipt } from './runtime';
+import { POST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, beforePublishing, failure } from './delivery';
 import { rememberSecret } from '../security/redaction';
 
 export interface BlueSkyPostData {
     text: string | string[];  // string[] = pre-split thread chunks from UI
     media?: string[];
     posts?: Array<{ text: string; media?: string[] }>;
+    /** Thread parts an earlier attempt already posted (with their `uri` and `cid`): posting continues after them. */
+    alreadyPosted?: PublicationReceipt[];
 }
 
 function createThreadChunks(text: string, maxLength = 290): string[] {
@@ -150,6 +153,7 @@ async function uploadBlobToBluesky(filePath: string, accessJwt: string): Promise
                 Authorization: `Bearer ${accessJwt}`,
                 'Content-Type': mimeType,
             },
+            timeout: UPLOAD_TIMEOUT_MS,
         }
     );
 
@@ -160,7 +164,7 @@ async function uploadBlobToBluesky(filePath: string, accessJwt: string): Promise
 export async function shareToBlueSky(identifier: string, password: string, postData: BlueSkyPostData, onPublished?: PublicationObserver): Promise<string> {
     let published = 0;
     try {
-        const session = await authenticateBlueSky(identifier, password);
+        const session = await beforePublishing(() => authenticateBlueSky(identifier, password));
 
         const headers = {
             'Authorization': `Bearer ${session.accessJwt}`,
@@ -183,29 +187,34 @@ export async function shareToBlueSky(identifier: string, password: string, postD
             });
         }
 
-        let firstPostUri = '';
-        let rootPost:   { uri: string; cid: string } | null = null;
-        let parentPost: { uri: string; cid: string } | null = null;
+        const done = postData.alreadyPosted || [];
+        const reference = (receipt?: PublicationReceipt) => receipt?.uri && receipt.cid ? { uri: receipt.uri, cid: receipt.cid } : null;
+        if (done.length && (!reference(done[0]) || !reference(done[done.length - 1]))) throw new Error('Earlier thread posts have no Bluesky reference to reply to; check the account before continuing this thread.');
+        let firstPostUri = done[0]?.uri || '';
+        let rootPost:   { uri: string; cid: string } | null = reference(done[0]);
+        let parentPost: { uri: string; cid: string } | null = reference(done[done.length - 1]);
+        published = done.length;
 
         const handles = new Map<string, Promise<string | undefined>>();
-        for (let i = 0; i < threadPosts.length; i++) {
+        for (let i = done.length; i < threadPosts.length; i++) {
             const currentPost = threadPosts[i];
             
-            // 1. Upload media for THIS post
+            // 1. Upload media for THIS post, and resolve mentions; nothing is posted yet.
             const imageBlobs: BlobRef[] = [];
-            if (currentPost.media && currentPost.media.length > 0) {
-                if (currentPost.media.length > 4) throw new Error('Bluesky supports at most 4 images per post.');
-                const filesToUpload = currentPost.media;
-                for (const filePath of filesToUpload) {
-                    try {
-                        const blob = await uploadBlobToBluesky(filePath, session.accessJwt);
-                        imageBlobs.push(blob);
-                    } catch (uploadErr) {
-                        Logger.error(`BlueSky: failed to upload blob for ${path.basename(filePath)}:`, uploadErr);
-                        throw new Error(`Bluesky media upload failed for ${path.basename(filePath)}`);
+            const facets = await beforePublishing(async () => {
+                if (currentPost.media && currentPost.media.length > 0) {
+                    if (currentPost.media.length > 4) throw new Error('Bluesky supports at most 4 images per post.');
+                    for (const filePath of currentPost.media) {
+                        try {
+                            imageBlobs.push(await uploadBlobToBluesky(filePath, session.accessJwt));
+                        } catch (uploadErr) {
+                            Logger.error(`BlueSky: failed to upload blob for ${path.basename(filePath)}:`, uploadErr);
+                            throw failure(`Bluesky media upload failed for ${path.basename(filePath)}`, uploadErr);
+                        }
                     }
                 }
-            }
+                return buildFacets(currentPost.text, resolveHandle, handles);
+            });
 
             // 2. Prepare post record
             const record: Record<string, unknown> = {
@@ -213,7 +222,6 @@ export async function shareToBlueSky(identifier: string, password: string, postD
                 createdAt: new Date().toISOString(),
                 $type: 'app.bsky.feed.post'
             };
-            const facets = await buildFacets(currentPost.text, resolveHandle, handles);
             if (facets.length > 0) record.facets = facets;
 
             // 3. Attach embeds if media exists
@@ -239,7 +247,7 @@ export async function shareToBlueSky(identifier: string, password: string, postD
             const response = await axios.post(
                 'https://bsky.social/xrpc/com.atproto.repo.createRecord',
                 { collection: 'app.bsky.feed.post', repo: session.did, record },
-                { headers }
+                { headers, timeout: POST_TIMEOUT_MS }
             );
 
             if (!response.data?.uri || !response.data?.cid) throw new Error('Bluesky returned no post reference; check your account before retrying.');
@@ -252,7 +260,7 @@ export async function shareToBlueSky(identifier: string, password: string, postD
             }
             parentPost = { uri, cid };
             published++;
-            onPublished?.({ id: uri, uri, url: `https://bsky.app/profile/${session.did}/post/${uri.split('/').pop()}` });
+            onPublished?.({ id: uri, uri, cid, url: `https://bsky.app/profile/${session.did}/post/${uri.split('/').pop()}` });
 
             Logger.info(`BlueSky: post ${i + 1}/${threadPosts.length} posted successfully (uri: ${uri})`);
         }
@@ -263,7 +271,7 @@ export async function shareToBlueSky(identifier: string, password: string, postD
         const axiosError = error as { response?: { data?: { message?: string } } };
         const apiMessage = axiosError.response?.data?.message;
         Logger.error('Error posting to BlueSky:', apiMessage || errorMessage);
-        throw new Error(`${apiMessage || 'Failed to post to BlueSky'}${published ? ` (${published} thread post(s) already published)` : ''}`);
+        throw failure(`${apiMessage || errorMessage || 'Failed to post to BlueSky'}${published ? ` (${published} thread post(s) already published)` : ''}`, error);
     }
 }
 

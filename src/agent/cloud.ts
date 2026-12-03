@@ -11,6 +11,7 @@ import { PLATFORM_CONFIGS } from '../platforms/platform-config';
 import { scheduleSchema, requestIdSchema, Platform } from './schema';
 import { safeError } from './publisher';
 import { assertNoKnownSecrets, redactSensitiveText } from '../security/redaction';
+import { failure } from '../platforms/delivery';
 
 /** DotSuite answers with `post_id`; older responses used `id` or `post.id`. */
 function scheduledId(data: unknown): string | undefined {
@@ -159,7 +160,8 @@ export class AgentCloud {
             return response.data as XPublishResponse;
         } catch (error) {
             const data = axios.isAxiosError(error) ? error.response?.data as { error?: string } | undefined : undefined;
-            throw new Error(data?.error ? redactSensitiveText(data.error) : safeError(error));
+            // Keep the original: an unreachable DotSuite posted nothing and can be retried safely.
+            throw failure(data?.error ? redactSensitiveText(data.error) : safeError(error), error);
         }
     }
 

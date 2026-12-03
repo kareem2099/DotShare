@@ -8,6 +8,7 @@ import { characterCount, splitThread } from '../preview';
 import { OperationJournal, fingerprint, fingerprints, matchesFingerprint } from '../journal';
 import { CREDENTIAL_FIELDS, Platform } from '../schema';
 import { fetchInstanceLimits } from '../../platforms/mastodon';
+import { markNotSent } from '../../platforms/delivery';
 
 jest.mock('@napi-rs/keyring', () => ({ Entry: jest.fn() }));
 jest.mock('../../platforms/mastodon', () => ({
@@ -313,4 +314,160 @@ it('publishes the first comment through the LinkedIn adapter', async () => {
     const result = await publisher(adapter).publish({ requestId: 'linkedin-first-comment', accountIds: ['linkedin'], text: 'Post', firstComment: 'Link here' });
     expect(adapter.mock.calls[0][0].firstComment).toBe('Link here');
     expect(result.operation.results[0].receipts.map(receipt => receipt.id)).toEqual(['post', 'comment']);
+});
+
+describe('saved footers', () => {
+    it('adds the footer to the end of the last post, counts it, and publishes exactly what was previewed', async () => {
+        add('x'); add('bluesky'); add('linkedin');
+        accounts.setFooter('x', '#FreeRave'); accounts.setFooter('bluesky', 'Made with DotShare');
+        const preview = await publisher().planner.preview({ accountIds: ['x', 'bluesky', 'linkedin'], text: 'New release' });
+        expect(preview.targets.map(target => target.posts[0].text)).toEqual(['New release\n\n#FreeRave', 'New release\n\nMade with DotShare', 'New release']);
+        expect(preview.targets[0].posts[0].characters).toBe('New release\n\n#FreeRave'.length);
+        expect(preview.warnings.join()).toContain("x: the account's saved footer was added");
+        const adapter = jest.fn(async (_target, _credentials, _input, report) => { report({ id: 'post' }); });
+        await publisher(adapter).publish({ requestId: 'footer-publish', accountIds: ['x'], text: 'New release' });
+        expect(adapter.mock.calls[0][0].posts[0].text).toBe('New release\n\n#FreeRave');
+    });
+    it('puts it on the last part of a thread, after an automatic split, and only once', async () => {
+        add('x'); accounts.setFooter('x', '#FreeRave');
+        const thread = await publisher().planner.preview({ accountIds: ['x'], posts: [{ text: 'One' }, { text: 'Two' }] });
+        expect(thread.targets[0].posts.map(post => post.text)).toEqual(['One', 'Two\n\n#FreeRave']);
+        expect(thread.warnings.join()).toContain('to the last post');
+        const split = await publisher().planner.preview({ accountIds: ['x'], text: 'word '.repeat(80), autoSplit: true });
+        const parts = split.targets[0].posts.map(post => post.text);
+        expect(parts.length).toBeGreaterThan(1);
+        expect(parts.filter(text => text.includes('#FreeRave'))).toHaveLength(1);
+        expect(parts[parts.length - 1]).toMatch(/#FreeRave \(\d+\/\d+\)$/);
+        const already = await publisher().planner.preview({ accountIds: ['x'], text: 'Out now #FreeRave' });
+        expect(already.targets[0].posts[0].text).toBe('Out now #FreeRave');
+    });
+    it('can be left out per post, never touches Dev.to articles, and rejects an oversized result', async () => {
+        add('x'); add('devto'); accounts.setFooter('x', '#FreeRave'); accounts.setFooter('devto', 'Signature');
+        const off = await publisher().planner.preview({ accountIds: ['x'], text: 'Plain', addFooter: false });
+        expect(off.targets[0].posts[0].text).toBe('Plain');
+        const article = await publisher().planner.preview({ accountIds: ['devto'], text: 'Body', article: { title: 'Title' } });
+        expect(article.targets[0].posts[0].text).toBe('Body');
+        const full = await publisher().planner.preview({ accountIds: ['x'], text: 'a'.repeat(275) });
+        expect(full.valid).toBe(false);
+    });
+    it('survives reconnecting the account and can be cleared', () => {
+        add('x'); accounts.setFooter('x', '  #FreeRave  ');
+        expect(accounts.get('x').footer).toBe('#FreeRave');
+        add('x');
+        expect(accounts.get('x').footer).toBe('#FreeRave');
+        expect(accounts.setFooter('x', undefined)).not.toHaveProperty('footer');
+        expect(() => accounts.setFooter('x', 'x'.repeat(501))).toThrow();
+        expect(() => accounts.setFooter('x', '   ')).toThrow();
+    });
+});
+describe('failures that provably sent nothing', () => {
+    const offline = (): Error => markNotSent(Object.assign(new Error('getaddrinfo ENOTFOUND social.example'), { code: 'ENOTFOUND', syscall: 'getaddrinfo' }));
+    const dropped = (): Error => Object.assign(new Error('socket hang up'), { code: 'ECONNRESET', syscall: 'read' });
+
+    it('marks the request failed, explains it, and retries it with the same request ID', async () => {
+        add('mastodon');
+        const adapter = jest.fn()
+            .mockImplementationOnce(async () => { throw offline(); })
+            .mockImplementationOnce(async (_target, _credentials, _input, report) => { report({ id: 'post-1' }); });
+        const p = publisher(adapter); const input = { requestId: 'offline-1', accountIds: ['mastodon'], text: 'Hello' };
+        const first = await p.publish(input);
+        expect(first.operation.status).toBe('failed');
+        expect(first.operation.results[0]).toMatchObject({ status: 'not_sent', receipts: [] });
+        expect(first.operation.results[0].error).toMatch(/^Nothing was posted: the server name could not be looked up/);
+        expect(first.operation.results[0].error).toContain('same request ID');
+        const retry = await p.publish(input);
+        expect(retry.replayed).toBe(false);
+        expect(retry.operation.status).toBe('completed');
+        expect(retry.operation.results[0]).toMatchObject({ status: 'published', receipts: [{ id: 'post-1' }] });
+        expect(retry.operation.results[0].error).toBeUndefined();
+        expect(adapter).toHaveBeenCalledTimes(2);
+        // Done now: the same ID only replays.
+        expect((await p.publish(input)).replayed).toBe(true);
+        expect(adapter).toHaveBeenCalledTimes(2);
+    });
+
+    it('refuses to retry when the posts would come out differently, e.g. a new footer', async () => {
+        add('mastodon');
+        const adapter = jest.fn()
+            .mockImplementationOnce(async () => { throw offline(); })
+            .mockImplementationOnce(async (_target, _credentials, _input, report) => { report({ id: 'post-1' }); });
+        const p = publisher(adapter); const input = { requestId: 'offline-footer', accountIds: ['mastodon'], text: 'Hello' };
+        expect((await p.publish(input)).operation.status).toBe('failed');
+        accounts.setFooter('mastodon', '#FreeRave');
+        await expect(p.publish(input)).rejects.toThrow('changed since it failed');
+        expect(adapter).toHaveBeenCalledTimes(1);
+        expect(p.journal.get('offline-footer')?.status).toBe('failed');
+        accounts.setFooter('mastodon', undefined);
+        expect((await p.publish(input)).operation.status).toBe('completed');
+        expect(adapter.mock.calls[1][0].posts[0].text).toBe('Hello');
+    });
+
+    it('continues a thread from the part that was not sent', async () => {
+        add('mastodon');
+        const adapter = jest.fn()
+            .mockImplementationOnce(async (_target, _credentials, _input, report) => { report({ id: 'part-1' }); throw offline(); })
+            .mockImplementationOnce(async (_target, _credentials, _input, report) => { report({ id: 'part-2' }); });
+        const p = publisher(adapter);
+        const input = { requestId: 'thread-1', accountIds: ['mastodon'], posts: [{ text: 'One', media: [] }, { text: 'Two', media: [] }] };
+        const first = await p.publish(input);
+        expect(first.operation.status).toBe('failed');
+        expect(first.operation.results[0].error).toMatch(/^1 of 2 posts were published; the rest weren't sent/);
+        const retry = await p.publish(input);
+        expect(adapter.mock.calls[1][4]).toEqual([{ id: 'part-1' }]);
+        expect(retry.operation.results[0]).toMatchObject({ status: 'published', receipts: [{ id: 'part-1' }, { id: 'part-2' }] });
+    });
+
+    it('retries only the accounts that failed', async () => {
+        add('mastodon'); add('discord');
+        const adapter = jest.fn(async (target: { platform: string }, _credentials, _input, report: (receipt: { id: string }) => void) => {
+            if (target.platform === 'discord' && adapter.mock.calls.length < 3) throw offline();
+            report({ id: `${target.platform}-1` });
+        });
+        const p = publisher(adapter as never); const input = { requestId: 'two-accounts', accountIds: ['mastodon', 'discord'], text: 'Hello' };
+        expect((await p.publish(input)).operation.status).toBe('failed');
+        const retry = await p.publish(input);
+        expect(retry.operation.status).toBe('completed');
+        expect(adapter.mock.calls.map(call => call[0].platform)).toEqual(['mastodon', 'discord', 'discord']);
+    });
+
+    it('keeps anything that may have been posted in review, and never resends it', async () => {
+        add('mastodon');
+        const adapter = jest.fn(async () => { throw dropped(); });
+        const p = publisher(adapter); const input = { requestId: 'dropped', accountIds: ['mastodon'], text: 'Hello' };
+        const first = await p.publish(input);
+        expect(first.operation.status).toBe('needs_review');
+        expect(first.operation.results[0].status).toBe('uncertain');
+        expect(first.operation.results[0].error).toContain('It may have been posted');
+        expect((await p.publish(input)).replayed).toBe(true);
+        expect(adapter).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not resume where the platform cannot continue what was posted', async () => {
+        add('telegram'); add('bluesky');
+        // Telegram sent one of several images: its messages can't be continued.
+        const telegram = await publisher(jest.fn(async (_target, _credentials, _input, report) => { report({ id: 'message-1' }); throw offline(); }))
+            .publish({ requestId: 'telegram-partial', accountIds: ['telegram'], text: 'Hello' });
+        expect(telegram.operation.status).toBe('needs_review');
+        // A Bluesky reply needs the earlier post's cid.
+        const thread = { posts: [{ text: 'One', media: [] }, { text: 'Two', media: [] }] };
+        const withoutCid = await publisher(jest.fn(async (_target, _credentials, _input, report) => { report({ id: 'at://one', uri: 'at://one' }); throw offline(); }))
+            .publish({ requestId: 'bluesky-old', accountIds: ['bluesky'], ...thread });
+        expect(withoutCid.operation.status).toBe('needs_review');
+        const withCid = await publisher(jest.fn(async (_target, _credentials, _input, report) => { report({ id: 'at://one', uri: 'at://one', cid: 'cid-1' }); throw offline(); }))
+            .publish({ requestId: 'bluesky-new', accountIds: ['bluesky'], ...thread });
+        expect(withCid.operation.status).toBe('failed');
+    });
+
+    it('lets only one process retry a failed request', () => {
+        add('mastodon');
+        const journal = new OperationJournal(home, accounts.files);
+        const hash = fingerprints({ request: 'retry-once' });
+        const claim = journal.begin('retry-once', hash, 'publish', [{ accountId: 'mastodon', platform: 'mastodon', status: 'pending', receipts: [] }]);
+        claim.operation.results[0].status = 'not_sent'; claim.operation.status = 'failed'; journal.save(claim.operation);
+        const first = journal.reopen('retry-once', hash, 'publish');
+        expect(first.replayed).toBe(false);
+        expect(first.operation.results[0].status).toBe('pending');
+        expect(journal.reopen('retry-once', hash, 'publish').replayed).toBe(true);
+        expect(() => journal.reopen('retry-once', fingerprints({ other: true }), 'publish')).toThrow('different content');
+    });
 });

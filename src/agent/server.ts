@@ -21,6 +21,7 @@ DotShare publishes user-authorized content to named accounts.
 2. preview_post checks the exact content, limits and local images without publishing. Keep the user's wording unless asked to edit it.
 3. publish_post requires an explicit user instruction to publish to the selected accounts. Use one stable requestId for that action.
 4. On timeout, reconnect and reuse the SAME requestId or call get_operation. Never issue a new ID to bypass a running/uncertain/needs_review result. Inspect destination accounts first. Results preserve receipts for already published thread parts.
+   Failed (operation status failed, account status not_sent) means nothing was sent, or only the first parts of a thread: no network, the platform refused, or an upload failed before posting. Each result's error says why. With the user's go-ahead, publish again with the SAME requestId: it retries only what wasn't sent and continues a thread from where it stopped. A Failed draft that posted nothing anywhere can also be edited; then preview again and use a new requestId. NeedsReview is different: it may have been posted, so never retry it.
 5. A requestId is retained on disk without automatic expiry. Repeating an identical action intentionally needs a new user-authorized requestId.
 6. Local accounts and DotSuite cloud connections are separate. Scheduling uses the accounts connected in the DotSuite dashboard, selected by platform, and never uploads local credentials. Prefer schedule_draft for a previewed draft: one post per platform with its own text, local images uploaded to DotSuite. schedule_post sends one text to several platforms with public HTTPS image URLs. Cloud posts can't be threads or carry a LinkedIn first comment.
 7. Use timezone-qualified future timestamps for scheduling. list_scheduled_posts returns IDs for cancel_scheduled_post.
@@ -28,8 +29,9 @@ Media: local files inside configured DOTSHARE_MEDIA_ROOTS (relative paths are lo
 Bluesky: links, #hashtags and @handle.domain mentions become clickable; a mention whose handle doesn't resolve stays plain text.
 Stats: get_post_stats reads current engagement for a published requestId or draftId (read-only).
 LinkedIn: firstComment (top level or per account) is posted as the first comment right after the post, e.g. to put the article link there instead of the post body; other platforms ignore it with a preview warning.
+Footers: an account may have a saved footer (list_accounts), such as hashtags or a signature line the user adds to every post. Preview adds it to the end of the last post unless the text already contains it, so don't add it yourself; addFooter: false leaves it out. Dev.to articles never get it.
 Report every platform's outcome and available post URLs. A running operation after a process crash requires review; it is never automatically resent.
-Draft/template/operation records are encrypted locally with AES-256-GCM and an OS-keyring master key; unlocked OS credential storage is required. Legacy plaintext must be migrated using the CLI security protect command, never by asking for keys in chat. Draft tools persist post bodies with private file permissions. create/update do not contact platforms. get_draft and list_drafts recover saved status after a restart. Publish a saved draft only through publish_draft with its current expectedRevision, previewId and one stable requestId. Changed images, accounts, credentials, limits or content require a fresh preview. Published/NeedsReview/Publishing drafts cannot be edited or retried with a fresh requestId. A new draft represents a separate user-authorized action.`;
+Draft/template/operation records are encrypted locally with AES-256-GCM and an OS-keyring master key; unlocked OS credential storage is required. Legacy plaintext must be migrated using the CLI security protect command, never by asking for keys in chat. Draft tools persist post bodies with private file permissions. create/update do not contact platforms. get_draft and list_drafts recover saved status after a restart. Publish a saved draft only through publish_draft with its current expectedRevision, previewId and one stable requestId. Changed images, accounts, credentials, limits or content require a fresh preview. Published/NeedsReview/Publishing drafts cannot be edited or retried with a fresh requestId; Failed drafts retry with the same requestId, and can be edited only if nothing was posted. A new draft represents a separate user-authorized action.`;
 
 function result(data: unknown, success = true): CallToolResult {
     const output = { success, data };
@@ -101,7 +103,7 @@ export function createAgentServer(publisher = new AgentPublisher(), cloud = new 
         inputSchema: previewDraftSchema, outputSchema, annotations: { ...write, idempotentHint: false },
     }, async input => guarded(async () => ({ draft: await drafts.preview(input) }), data => (data as { draft: DraftView }).draft.status === 'Preview'));
     server.registerTool('publish_draft', {
-        title: 'Publish the saved preview', description: 'Use only for user-authorized publication. Publish exactly the saved preview identified by draftId, expectedRevision and previewId. Content/images/accounts/limits are revalidated; edits require a new preview. Preserve requestId on every retry. Published includes receipts; partial/uncertain results become NeedsReview. Never bypass this with publish_post.',
+        title: 'Publish the saved preview', description: 'Use only for user-authorized publication. Publish exactly the saved preview identified by draftId, expectedRevision and previewId. Content/images/accounts/limits are revalidated; edits require a new preview. Preserve requestId on every retry. Published includes receipts; uncertain results become NeedsReview (never retry). Failed means nothing was sent (or the rest of a thread): retrying with the same requestId continues it. Never bypass this with publish_post.',
         inputSchema: publishDraftSchema, outputSchema, annotations: write,
     }, async (input, context) => guarded(() => drafts.publish(input, context.mcpReq.signal), data => ['Published', 'SavedRemotely'].includes((data as { draft: DraftView }).draft.status)));
     server.registerTool('schedule_draft', {
@@ -117,12 +119,12 @@ export function createAgentServer(publisher = new AgentPublisher(), cloud = new 
         inputSchema: postSchema, outputSchema, annotations: { ...readOnly, openWorldHint: true },
     }, async input => guarded(async () => ({ ...await publisher.planner.preview(input), stage: 'Preview', published: false, saved: false })));
     server.registerTool('publish_post', {
-        title: 'Publish with DotShare', description: 'Publish only when the user explicitly asks to publish this content to these accounts. Supports images, explicit/automatic threads and per-account overrides. Use a stable requestId and reuse it on any retry. Returns per-account receipts; needs_review/running must never be retried with a fresh ID automatically.',
+        title: 'Publish with DotShare', description: 'Publish only when the user explicitly asks to publish this content to these accounts. Supports images, explicit/automatic threads and per-account overrides. Use a stable requestId and reuse it on any retry. Returns per-account receipts; needs_review/running must never be retried with a fresh ID automatically. A failed result sent nothing (or only the first thread parts) and can be retried with the same requestId.',
         inputSchema: publishSchema, outputSchema, annotations: write,
     }, async (input, context) => guarded(async () => {
         const result = await publisher.publish(input, context.mcpReq.signal);
         const savedRemotely = input.article?.published === false && result.operation.results.every(target => target.platform === 'devto');
-        const stage = result.operation.status === 'completed' ? savedRemotely ? 'SavedRemotely' : 'Published' : result.operation.status === 'needs_review' ? 'NeedsReview' : 'Publishing';
+        const stage = result.operation.status === 'completed' ? savedRemotely ? 'SavedRemotely' : 'Published' : result.operation.status === 'needs_review' ? 'NeedsReview' : result.operation.status === 'failed' ? 'Failed' : 'Publishing';
         return { ...result, stage, published: stage === 'Published' };
     }, data => (data as Awaited<ReturnType<AgentPublisher['publish']>>).operation.status === 'completed'));
     server.registerTool('get_operation', {

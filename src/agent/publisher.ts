@@ -2,7 +2,8 @@ import { AccountStore } from './accounts';
 import { OperationJournal, fingerprint, fingerprints, Fingerprints, Operation } from './journal';
 import { PostPlanner, PlannedTarget } from './preview';
 import { PublishInput, publishSchema } from './schema';
-import { PublicationObserver } from '../platforms/runtime';
+import { PublicationObserver, PublicationReceipt } from '../platforms/runtime';
+import { beforePublishing, deliveryState, notSentReason } from '../platforms/delivery';
 import { shareToLinkedIn } from '../platforms/linkedin';
 import { shareToTelegram } from '../platforms/telegram';
 import { shareToX } from '../platforms/x';
@@ -19,11 +20,24 @@ import { createHash } from 'crypto';
 export type PublishClaim = { operation: Operation; replayed: boolean };
 export type ClaimGuard = (begin: () => PublishClaim) => PublishClaim;
 
-export type PublishAdapter = (target: PlannedTarget, credentials: Record<string, string>, input: PublishInput, report: PublicationObserver) => Promise<void>;
+/** `alreadyPosted`: thread parts an earlier attempt posted; only platforms that can resume a thread get any. */
+export type PublishAdapter = (target: PlannedTarget, credentials: Record<string, string>, input: PublishInput, report: PublicationObserver, alreadyPosted: PublicationReceipt[]) => Promise<void>;
 
-export const publishTarget: PublishAdapter = async (target, credentials, input, report) => {
+/**
+ * Whether a thread that stopped after these receipts can be continued: the platform
+ * replies to the last part posted. Bluesky needs each post's uri and cid for that.
+ */
+export function canResume(platform: string, credentials: Record<string, string> | undefined, receipts: PublicationReceipt[]): boolean {
+    if (!receipts.length) return true;
+    if (platform === 'mastodon') return true;
+    if (platform === 'x') return credentials?.via !== 'dotsuite';
+    if (platform === 'bluesky') return [receipts[0], receipts[receipts.length - 1]].every(receipt => Boolean(receipt.uri && receipt.cid));
+    return false;
+}
+
+export const publishTarget: PublishAdapter = async (target, credentials, input, report, alreadyPosted) => {
     const first = target.posts[0];
-    const thread = { text: first.text, posts: target.posts.map(({ text, media }) => ({ text, media })) };
+    const thread = { text: first.text, posts: target.posts.map(({ text, media }) => ({ text, media })), alreadyPosted };
     switch (target.platform) {
         case 'mastodon':
             await shareToMastodon(credentials.instance, credentials.accessToken, thread, report); return;
@@ -53,13 +67,16 @@ export const publishTarget: PublishAdapter = async (target, credentials, input, 
  */
 async function publishXThroughDotSuite(target: PlannedTarget, input: PublishInput, report: PublicationObserver): Promise<void> {
     const cloud = new AgentCloud(new AccountStore());
-    const posts = [];
-    for (const post of target.posts) {
-        if (post.media.some(file => mediaKind(file) === 'video')) throw new Error('X posts through DotSuite support images and GIFs, not videos yet.');
-        const mediaUrls = [];
-        for (const file of post.media) mediaUrls.push(await cloud.uploadImage(file));
-        posts.push({ text: post.text, media_urls: mediaUrls });
-    }
+    const posts: { text: string; media_urls: string[] }[] = [];
+    // Uploading the images posts nothing yet.
+    await beforePublishing(async () => {
+        for (const post of target.posts) {
+            if (post.media.some(file => mediaKind(file) === 'video')) throw new Error('X posts through DotSuite support images and GIFs, not videos yet.');
+            const mediaUrls = [];
+            for (const file of post.media) mediaUrls.push(await cloud.uploadImage(file));
+            posts.push({ text: post.text, media_urls: mediaUrls });
+        }
+    });
     const requestId = `mcp-${createHash('sha256').update(`${input.requestId}\n${target.accountId}`).digest('hex').slice(0, 40)}`;
     const result = await cloud.xPublish(requestId, posts);
     for (const post of result.posts) if (post.status === 'published' && post.x_post_id) report({ id: post.x_post_id, url: post.url });
@@ -67,6 +84,18 @@ async function publishXThroughDotSuite(target: PlannedTarget, input: PublishInpu
         const failed = result.posts.find(post => post.status !== 'published');
         throw new Error(failed?.status === 'uncertain' ? `X didn't confirm a post; check the account before trying again. ${failed.error || ''}`.trim() : failed?.error || 'X rejected the post.');
     }
+}
+
+/**
+ * What went wrong, in plain words, and whether a retry is safe. `sent` is how many
+ * thread parts went out before the failure.
+ */
+export function failureMessage(error: unknown, status: 'not_sent' | 'uncertain', sent: number, total: number): string {
+    const detail = safeError(error);
+    if (status === 'uncertain') return `${detail} It may have been posted: check the account before doing anything else.`;
+    const reason = notSentReason(error);
+    const what = sent ? `${sent} of ${total} posts were published; the rest weren't sent` : 'Nothing was posted';
+    return `${what}${reason ? `: ${reason}` : ''}. Publish again with the same request ID to ${sent ? 'continue the thread' : 'retry'}. (${detail})`;
 }
 
 export function safeError(error: unknown): string {
@@ -86,7 +115,9 @@ export class AgentPublisher {
     async publish(value: unknown, signal?: AbortSignal): Promise<{ operation: Operation; replayed: boolean }> {
         const input = publishSchema.parse(value);
         const hash = fingerprints(input);
-        if (this.journal.get(input.requestId)) return this.journal.begin(input.requestId, hash, 'publish');
+        // A failed request is retried below, after the same checks as the first attempt.
+        const existing = this.journal.get(input.requestId);
+        if (existing && existing.status !== 'failed') return this.journal.begin(input.requestId, hash, 'publish');
         if (signal?.aborted) throw new Error('Cancelled before publishing.');
         const content = { ...input } as Partial<PublishInput>;
         delete content.requestId;
@@ -97,7 +128,7 @@ export class AgentPublisher {
         const credentials = await this.resolveCredentials(preview.targets.map(target => target.accountId));
         assertNoKnownSecrets({ targets: preview.targets, article: input.article });
         if (signal?.aborted) throw new Error('Cancelled before publishing.');
-        return this.execute(input, preview.targets, credentials, hash, signal);
+        return this.execute(input, preview.targets, credentials, hash, signal, undefined, undefined, Boolean(existing));
     }
 
     /** Revalidate a saved preview, then send its exact parts and image bytes. */
@@ -105,7 +136,7 @@ export class AgentPublisher {
         const input = publishSchema.parse(value);
         const hash = fingerprints({ input, seal });
         const existing = this.journal.get(input.requestId);
-        if (existing) return this.journal.begin(input.requestId, hash, 'publish');
+        if (existing && existing.status !== 'failed') return this.journal.begin(input.requestId, hash, 'publish');
         if (signal?.aborted) throw new Error('Cancelled before publishing.');
         const content = { ...input } as Partial<PublishInput>; delete content.requestId;
         const current = await this.planner.preview(content);
@@ -120,7 +151,7 @@ export class AgentPublisher {
         const staged = stageAssets(seal);
         try {
             if (signal?.aborted) throw new Error('Cancelled before publishing.');
-            return await this.execute(input, staged.targets, credentials, hash, signal, seal.source, guard);
+            return await this.execute(input, staged.targets, credentials, hash, signal, seal.source, guard, Boolean(existing));
         } finally { staged.dispose(); }
     }
 
@@ -131,37 +162,46 @@ export class AgentPublisher {
         return credentials;
     }
 
-    private async execute(input: PublishInput, targets: PlannedTarget[], credentials: Map<string, Record<string, string>>, hash: Fingerprints, signal?: AbortSignal, source?: Operation['draft'], guard?: ClaimGuard): Promise<PublishClaim> {
-        const begin = (): PublishClaim => this.journal.begin(input.requestId, hash, 'publish', targets.map(target => ({ accountId: target.accountId, platform: target.platform, status: 'pending', receipts: [] })), source);
+    /** Sends every pending account. On a retry (`retry`), accounts already posted are skipped and threads resume. */
+    private async execute(input: PublishInput, targets: PlannedTarget[], credentials: Map<string, Record<string, string>>, hash: Fingerprints, signal?: AbortSignal, source?: Operation['draft'], guard?: ClaimGuard, retry = false): Promise<PublishClaim> {
+        const plan = fingerprint(targets.map(target => ({ accountId: target.accountId, posts: target.posts.map(post => post.text), firstComment: target.firstComment })));
+        const begin = (): PublishClaim => retry ? this.journal.reopen(input.requestId, hash, 'publish', plan)
+            : this.journal.begin(input.requestId, hash, 'publish', targets.map(target => ({ accountId: target.accountId, platform: target.platform, status: 'pending', receipts: [] })), source, plan);
         const claim = guard ? guard(begin) : begin();
         if (claim.replayed) return claim;
         const operation = claim.operation;
         for (let i = 0; i < targets.length; i++) {
             const result = operation.results[i];
+            if (result.status !== 'pending') continue;
             if (signal?.aborted) {
                 result.status = 'cancelled';
                 this.journal.save(operation);
                 continue;
             }
+            const account = credentials.get(result.accountId)!;
+            const alreadyPosted = [...result.receipts];
             result.status = 'publishing';
             this.journal.save(operation);
             try {
-                await this.adapter(targets[i], credentials.get(result.accountId)!, input, receipt => {
+                await this.adapter(targets[i], account, input, receipt => {
                     result.receipts.push(receipt);
                     this.journal.save(operation);
                     if (signal?.aborted) throw new Error('Cancelled after this receipt. Check published thread parts before taking further action.');
-                });
+                }, alreadyPosted);
                 if (!result.receipts.length) throw new Error('Platform returned no publication receipt; verify the destination before retrying.');
                 result.status = 'published';
             } catch (error) {
-                result.status = 'uncertain';
-                result.error = safeError(error);
-                // Even a timeout might mean the server accepted the post. Never
-                // automatically resend this action or the remaining thread parts.
+                // A timeout or dropped connection might mean the server accepted the post, so
+                // those are never resent. Only a failure that provably sent nothing (and a
+                // thread this platform can continue) may be retried with the same request.
+                const safe = deliveryState(error) === 'not_sent' && canResume(result.platform, account, result.receipts);
+                result.status = safe ? 'not_sent' : 'uncertain';
+                result.error = failureMessage(error, result.status, result.receipts.length, targets[i].posts.length);
             }
             this.journal.save(operation);
         }
-        operation.status = operation.results.every(result => result.status === 'published') ? 'completed' : 'needs_review';
+        operation.status = operation.results.every(result => result.status === 'published') ? 'completed'
+            : operation.results.every(result => ['published', 'not_sent'].includes(result.status)) ? 'failed' : 'needs_review';
         this.journal.save(operation);
         return { operation, replayed: false };
     }

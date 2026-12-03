@@ -6,10 +6,10 @@ import { rememberSecret } from '../security/redaction';
 import { LocalVault } from '../security/vault';
 import { privateDirectory, privateRead, privateWriteJson } from '../security/private-files';
 import { normalizeMastodonInstance } from '../platforms/mastodon';
-import { AccountInput, accountInputSchema, accountIdSchema, CREDENTIAL_FIELDS, OPTIONAL_CREDENTIAL_FIELDS, Platform } from './schema';
+import { AccountInput, accountInputSchema, accountIdSchema, CREDENTIAL_FIELDS, footerSchema, OPTIONAL_CREDENTIAL_FIELDS, Platform } from './schema';
 import { refreshXToken, XRefresher } from './token-refresh';
 
-export interface Account { id: string; name: string; platform: Platform; }
+export interface Account { id: string; name: string; platform: Platform; footer?: string; }
 export const defaultAgentHome = (): string => process.env.DOTSHARE_HOME || path.join(os.homedir(), '.dotshare');
 
 export function privateWrite(file: string, value: unknown): void {
@@ -82,7 +82,9 @@ export class AccountStore {
         const accounts = this.list();
         const previous = accounts.find(a => a.id === input.id);
         if (previous && previous.platform !== input.platform) throw new Error('An existing account ID cannot change platform. Use a new ID.');
-        const { credentials, ...metadata } = input;
+        const { credentials, ...rest } = input;
+        // Reconnecting keeps the saved footer unless a new one is given.
+        const metadata: Account = { ...rest, ...(rest.footer === undefined && previous?.footer !== undefined && { footer: previous.footer }) };
         privateDirectory(this.home);
         // Keyring must succeed before any account is advertised as available.
         this.secrets.set(`agent:${input.id}`, JSON.stringify(credentials));
@@ -121,6 +123,14 @@ export class AccountStore {
     /** True when this X account posts through DotSuite (metered) rather than with a local token. */
     xViaDotSuite(id: string): boolean {
         return this.get(id).platform === 'x' && this.credentials(id).via === 'dotsuite';
+    }
+
+    /** Saves the text added to the end of every post from this account, or clears it. */
+    setFooter(id: string, footer: string | undefined): Account {
+        const account = this.get(id);
+        const next: Account = { id: account.id, name: account.name, platform: account.platform, ...(footer !== undefined && { footer: footerSchema.parse(footer) }) };
+        privateWrite(path.join(this.home, 'accounts.json'), this.list().map(a => a.id === id ? next : a));
+        return next;
     }
 
     remove(id: string): void {

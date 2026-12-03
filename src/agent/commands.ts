@@ -107,7 +107,7 @@ export function setupAgentCommands(program: Command): void {
             output({ draft: new AgentDrafts().create(input) });
         }));
     drafts.command('get <draftId>').description('Read a draft and its current status/receipts').action(command((draftId: string) => { output({ draft: new AgentDrafts().get(draftId) }); }));
-    drafts.command('list').option('--status <status>', 'Draft, Preview, Publishing, Published, NeedsReview or SavedRemotely').option('--limit <number>', 'Maximum results', '20')
+    drafts.command('list').option('--status <status>', 'Draft, Preview, Publishing, Published, Failed, NeedsReview or SavedRemotely').option('--limit <number>', 'Maximum results', '20')
         .action(command((options: { status?: string; limit: string }) => { output(new AgentDrafts().list({ status: options.status, limit: Number(options.limit) })); }));
     drafts.command('update <draftId>').requiredOption('--revision <number>', 'Current revision from drafts get').requiredOption('--input <file>', 'JSON {title?, patch?}, or - for stdin')
         .description('Edit content; increments revision and invalidates its preview')
@@ -197,6 +197,12 @@ export function setupAgentCommands(program: Command): void {
                 announce: url => process.stderr.write(`Sign in to continue${options.open ? ' (opening your browser)' : ''}:\n${url}\n\nWaiting for the browser... (Ctrl+C to cancel)\n`),
             });
             output({ success: true, ...result });
+        }));
+    accounts.command('footer <id> [text]').description('Text added to the end of every post from this account, e.g. hashtags or a signature line')
+        .option('--clear', 'Remove the saved footer')
+        .action(command((id: string, text: string | undefined, options: { clear?: boolean }) => {
+            if (options.clear ? text !== undefined : text === undefined) throw new Error('Give the footer text, or --clear to remove it.');
+            output({ account: new AccountStore().setFooter(id, options.clear ? undefined : text) });
         }));
     accounts.command('remove <id>').action(command((id: string) => { new AccountStore().remove(id); output({ success: true }); }));
     program.command('preview').requiredOption('--input <file>', 'Post JSON file or - for stdin').action(command(async (options: { input: string }) => {

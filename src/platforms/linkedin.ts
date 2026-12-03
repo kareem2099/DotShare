@@ -1,4 +1,5 @@
 import { getPlatformHost, PublicationObserver, PublicationReceipt } from './runtime';
+import { POST_TIMEOUT_MS, failure, markNotSent } from './delivery';
 import axios from 'axios';
 import { linkedinUploadUrl } from '../security/http';
 import * as fs from 'fs';
@@ -71,6 +72,8 @@ export async function shareToLinkedIn(post: PostData, accessToken?: string, call
 
     // Once the post is public, a failure must not read as "post failed": retrying would duplicate it.
     let published = false;
+    // Until the post request goes out, a failure (sign-in, media upload) has posted nothing.
+    let posting = false;
     try {
         // 1. Get User URN (Profile ID) using OpenID endpoint
         const profileRes = await axios.get('https://api.linkedin.com/v2/userinfo', {
@@ -158,12 +161,14 @@ export async function shareToLinkedIn(post: PostData, accessToken?: string, call
         }
 
         // Final API call to publish the post
+        posting = true;
         const response = await axios.post('https://api.linkedin.com/v2/ugcPosts', postBody, {
             headers: {
                 'Authorization': `Bearer ${accessToken}`,
                 'Content-Type': 'application/json',
                 'X-Restli-Protocol-Version': '2.0.0'
-            }
+            },
+            timeout: POST_TIMEOUT_MS,
         });
 
         const id = String(response.headers?.['x-restli-id'] || response.data?.id || '');
@@ -203,6 +208,6 @@ export async function shareToLinkedIn(post: PostData, accessToken?: string, call
         } else if (vscode) {
             vscode.window.showErrorMessage(errorMessage);
         }
-        throw new Error(errorMessage);
+        throw failure(errorMessage, posting ? error : markNotSent(error));
     }
 }

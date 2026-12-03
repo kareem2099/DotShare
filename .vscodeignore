@@ -35,6 +35,8 @@ dotshare-scheduler.service
 CLI_README.md
 CLI_SCHEDULER_README.md
 package.cli.json
+server.json
+glama.json
 skills/
 
 # Internal developer documentation (not useful for end users)

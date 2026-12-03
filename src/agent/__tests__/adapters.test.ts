@@ -11,6 +11,8 @@ import { shareToLinkedIn } from '../../platforms/linkedin';
 import { shareToTelegram } from '../../platforms/telegram';
 import { shareToDiscord, validateDiscordWebhook } from '../../platforms/discord';
 import { TokenManager } from '../../services/TokenManager';
+import { shareToMastodon } from '../../platforms/mastodon';
+import { POST_TIMEOUT_MS, deliveryState } from '../../platforms/delivery';
 
 jest.mock('axios');
 jest.mock('@napi-rs/keyring', () => ({ Entry: jest.fn() }));
@@ -126,4 +128,46 @@ it('preserves Discord public-image URL support without downloading the image', a
 it('never drops a missing LinkedIn attachment before publishing', async () => {
     await expect(shareToLinkedIn({ text: 'Hello', media: [path.join(home, 'missing.png')] }, 'token')).rejects.toThrow('media file not found');
     expect(http.post.mock.calls.some(call => String(call[0]).endsWith('ugcPosts'))).toBe(false);
+});
+
+describe('continuing a thread that stopped', () => {
+    const posts = [{ text: 'One' }, { text: 'Two' }, { text: 'Three' }];
+    it('posts only the remaining Mastodon parts, replying to the last one posted', async () => {
+        const report = jest.fn();
+        await shareToMastodon('https://social.example', 'token', { text: '', posts, alreadyPosted: [{ id: 'status-a' }, { id: 'status-b' }] }, report);
+        const statuses = http.post.mock.calls.filter(call => String(call[0]).endsWith('/api/v1/statuses'));
+        expect(statuses).toHaveLength(1);
+        expect(statuses[0][1]).toMatchObject({ status: 'Three', in_reply_to_id: 'status-b' });
+        expect(statuses[0][2]?.timeout).toBe(POST_TIMEOUT_MS);
+        expect(report).toHaveBeenCalledTimes(1);
+    });
+    it('posts only the remaining X parts, replying to the last one posted', async () => {
+        await shareToX('token', '', { text: '', posts, alreadyPosted: [{ id: 't-1' }] }, { tokenProvider: async () => 'token' });
+        const tweets = http.post.mock.calls.filter(call => String(call[0]).endsWith('/2/tweets'));
+        expect(tweets.map(call => call[1])).toEqual([
+            { text: 'Two', reply: { in_reply_to_tweet_id: 't-1' } },
+            { text: 'Three', reply: { in_reply_to_tweet_id: 'tweet-1' } },
+        ]);
+    });
+    it('continues a Bluesky thread under its root, and records each post\'s cid', async () => {
+        const report = jest.fn();
+        const one = { id: 'at://one', uri: 'at://one', cid: 'cid-one' }; const two = { id: 'at://two', uri: 'at://two', cid: 'cid-two' };
+        await shareToBlueSky('me', 'secret', { text: '', posts, alreadyPosted: [one, two] }, report);
+        const records = http.post.mock.calls.filter(call => String(call[0]).endsWith('createRecord'));
+        expect(records).toHaveLength(1);
+        expect(records[0][1].record.reply).toEqual({ root: { uri: 'at://one', cid: 'cid-one' }, parent: { uri: 'at://two', cid: 'cid-two' } });
+        expect(report).toHaveBeenCalledWith(expect.objectContaining({ cid: 'cid' }));
+        await expect(shareToBlueSky('me', 'secret', { text: '', posts, alreadyPosted: [{ id: 'at://one', uri: 'at://one' }] })).rejects.toThrow('no Bluesky reference');
+    });
+    it('marks failed uploads and sign-ins as posting nothing', async () => {
+        http.post.mockRejectedValue(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }));
+        const upload = await shareToX('token', '', { text: 'Hello', media: [image] }, { tokenProvider: async () => 'token' }).catch(error => error);
+        expect(deliveryState(upload)).toBe('not_sent');
+        const session = await shareToBlueSky('me', 'secret', { text: 'Hello' }).catch(error => error);
+        expect(deliveryState(session)).toBe('not_sent');
+        // The post request itself dropping is ambiguous.
+        http.post.mockImplementation(async url => { if (String(url).endsWith('/2/tweets')) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }); return { data: {} }; });
+        const post = await shareToX('token', '', { text: 'Hello' }, { tokenProvider: async () => 'token' }).catch(error => error);
+        expect(deliveryState(post)).toBe('unknown');
+    });
 });

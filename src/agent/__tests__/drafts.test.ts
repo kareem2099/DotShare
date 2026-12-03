@@ -7,6 +7,7 @@ import { AgentDrafts } from '../drafts';
 import { AgentPublisher, PublishAdapter } from '../publisher';
 import { AccountStore } from '../accounts';
 import { fetchInstanceLimits } from '../../platforms/mastodon';
+import { markNotSent } from '../../platforms/delivery';
 
 jest.mock('../../platforms/mastodon', () => ({ ...jest.requireActual('../../platforms/mastodon'), fetchInstanceLimits: jest.fn().mockResolvedValue({ maxChars: 500, maxMedia: 4 }) }));
 let home: string;
@@ -261,4 +262,45 @@ it('saves, previews and clears a LinkedIn first comment on a draft', async () =>
     expect(previewed.preview!.plan.targets[0].firstComment).toBe('Read it: https://dev.to/example');
     const cleared = drafts.update({ draftId: draft.id, expectedRevision: previewed.revision, patch: { firstComment: null } });
     expect(cleared.content).not.toHaveProperty('firstComment');
+});
+
+describe('a publication that provably sent nothing', () => {
+    const offline = (): Error => markNotSent(Object.assign(new Error('connect ENETUNREACH'), { code: 'ENETUNREACH', syscall: 'connect' }));
+
+    it('becomes Failed and publishes with the same request ID once the network is back', async () => {
+        const draft = await preview();
+        adapter.mockImplementationOnce(async () => { throw offline(); });
+        const failed = await drafts.publish(request(draft));
+        expect(failed.draft.status).toBe('Failed');
+        expect(failed.draft.published).toBe(false);
+        const retried = await drafts.publish(request(draft));
+        expect(retried.draft.status).toBe('Published');
+        expect(adapter).toHaveBeenCalledTimes(2);
+    });
+
+    it('can be edited when nothing was posted, and then needs a new request ID', async () => {
+        const draft = await preview();
+        adapter.mockImplementationOnce(async () => { throw offline(); });
+        await drafts.publish(request(draft));
+        const edited = drafts.update({ draftId: draft.id, expectedRevision: draft.revision, patch: { text: 'Fixed text' } });
+        expect(edited.status).toBe('Draft');
+        expect(edited.publication).toBeUndefined();
+        const again = await drafts.preview({ draftId: edited.id, expectedRevision: edited.revision });
+        await expect(drafts.publish(request(again))).rejects.toThrow('requestId already belongs to another action');
+        expect((await drafts.publish(request(again, 'draft-release-2'))).draft.status).toBe('Published');
+    });
+
+    it('stays locked when part of a thread was posted, and the retry continues it', async () => {
+        const draft = await preview({ text: '', posts: [{ text: 'One', media: [] }, { text: 'Two', media: [] }] });
+        adapter.mockImplementationOnce(async (_target, _credentials, _input, report) => { report({ id: 'personal-0' }); throw offline(); });
+        const failed = await drafts.publish(request(draft));
+        expect(failed.draft.status).toBe('Failed');
+        expect(() => drafts.update({ draftId: draft.id, expectedRevision: draft.revision, patch: { text: 'Changed' } })).toThrow('same requestId to continue');
+        adapter.mockImplementationOnce(async (_target, _credentials, _input, report, alreadyPosted) => {
+            expect(alreadyPosted).toEqual([{ id: 'personal-0' }]); report({ id: 'personal-1' });
+        });
+        const retried = await drafts.publish(request(draft));
+        expect(retried.draft.status).toBe('Published');
+        expect(retried.draft.publication?.deliveries?.[0].receipts.map(receipt => receipt.id)).toEqual(['personal-0', 'personal-1']);
+    });
 });

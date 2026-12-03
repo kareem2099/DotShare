@@ -78,10 +78,21 @@ export async function runDoctor(options: DoctorOptions = {}, context: DoctorCont
     try { effective = launchEnvironment(environment, extra); }
     catch { add('environment', 'fail', 'A configured MCP environment value is not a string.', 'Repair the DotShare env table in the client configuration.'); }
     const roots = (effective.DOTSHARE_MEDIA_ROOTS || '').split(path.delimiter).filter(Boolean);
-    try {
-        const validated = mediaRoots(roots);
-        add('media-roots', validated.length ? 'pass' : 'warn', validated.length ? `${validated.length} allowed image director${validated.length === 1 ? 'y' : 'ies'} verified.` : 'Local images are disabled; text-only posts can work.', validated.length ? undefined : 'Enable a specific directory with setup --media-root /absolute/image/directory.');
-    } catch { add('media-roots', 'warn', 'DOTSHARE_MEDIA_ROOTS contains a missing, unreadable, or invalid directory. Local images are disabled.', 'Run setup --media-root /absolute/image/directory with an existing directory.'); }
+    // Claude Code and generic clients keep their env in a configuration doctor doesn't read,
+    // so an empty value here says nothing about the images that client allows.
+    if (!roots.length && (client === 'claude' || client === 'generic')) {
+        add('media-roots', 'warn', client === 'claude'
+            ? 'Image directories in the Claude Code configuration are not inspected.'
+            : 'Image directories in the MCP client configuration are not inspected.',
+        client === 'claude'
+            ? 'Check DOTSHARE_MEDIA_ROOTS with: claude mcp get dotshare'
+            : 'Set DOTSHARE_MEDIA_ROOTS in the client configuration to allow specific image directories.');
+    } else {
+        try {
+            const validated = mediaRoots(roots);
+            add('media-roots', validated.length ? 'pass' : 'warn', validated.length ? `${validated.length} allowed image director${validated.length === 1 ? 'y' : 'ies'} verified.` : 'Local images are disabled; text-only posts can work.', validated.length ? undefined : 'Enable a specific directory with setup --media-root /absolute/image/directory.');
+        } catch { add('media-roots', 'warn', 'DOTSHARE_MEDIA_ROOTS contains a missing, unreadable, or invalid directory. Local images are disabled.', 'Run setup --media-root /absolute/image/directory with an existing directory.'); }
+    }
     const store = context.accounts || new AccountStore(path.resolve(effective.DOTSHARE_HOME || defaultAgentHome()));
     let localAccounts: ReturnType<AccountStore['list']>;
     try {

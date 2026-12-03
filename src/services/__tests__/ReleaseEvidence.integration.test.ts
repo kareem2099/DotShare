@@ -18,6 +18,8 @@ function commit(message: string): void { git('add', '.'); git('commit', '-m', me
 beforeEach(() => {
     root = mkdtempSync(path.join(tmpdir(), 'dotshare-evidence-'));
     git('init', '-q'); git('config', 'user.name', 'Test'); git('config', 'user.email', 'test@example.invalid');
+    // Fixture commits and tags must not depend on the developer's signing setup.
+    git('config', 'commit.gpgSign', 'false'); git('config', 'tag.gpgSign', 'false');
     write('README.md', '# Example\nA Python fixture. Rust and React are discussed as alternatives, not used.');
     write('pyproject.toml', '[project]\nname = "Example"\ndescription = "Fixture"\ndependencies = ["PyQt6>=6"]');
     write('core/vault.py', '# Header\n\ndef recognize(value):\n    return False\n');

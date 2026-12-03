@@ -5,12 +5,15 @@ import FormData from 'form-data'; // Required for Node.js
 import { Logger } from '../utils/Logger';
 import { TokenManager } from '../services/TokenManager';
 import { DOTSUITE_CONNECT_URL } from '../constants';
-import { PublicationObserver } from './runtime';
+import { PublicationObserver, PublicationReceipt } from './runtime';
+import { POST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, beforePublishing, failure } from './delivery';
 
 export interface TweetData {
     text: string | string[];  // string[] = pre-split thread chunks from UI
     media?: string[];
     posts?: Array<{ text: string; media?: string[] }>;
+    /** Thread parts an earlier attempt already posted: posting continues after them, replying to the last. */
+    alreadyPosted?: PublicationReceipt[];
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -74,7 +77,7 @@ async function uploadMediaToX(filePath: string, accessToken: string): Promise<st
         form.append('media', fileBuffer, { filename: path.basename(filePath), contentType: mime });
         form.append('media_category', 'tweet_image');
         const response = await axios.post('https://api.x.com/2/media/upload', form, {
-            headers: { Authorization: `Bearer ${accessToken}`, ...form.getHeaders() },
+            headers: { Authorization: `Bearer ${accessToken}`, ...form.getHeaders() }, timeout: UPLOAD_TIMEOUT_MS,
         });
         const id = response.data?.data?.id;
         if (!id) throw new Error('X returned no uploaded media ID.');
@@ -97,7 +100,7 @@ async function uploadChunkedToX(bytes: Buffer, filePath: string, mime: string, a
     const auth = { Authorization: `Bearer ${accessToken}` };
     const category = mime === 'image/gif' ? 'tweet_gif' : 'tweet_video';
     const init = await axios.post(`${X_UPLOAD}/initialize`, { media_type: mime, total_bytes: bytes.length, media_category: category },
-        { headers: { ...auth, 'Content-Type': 'application/json' } });
+        { headers: { ...auth, 'Content-Type': 'application/json' }, timeout: UPLOAD_TIMEOUT_MS });
     const mediaId = init.data?.data?.id;
     if (!mediaId) throw new Error('X returned no media ID for the upload.');
     const id = String(mediaId);
@@ -107,11 +110,11 @@ async function uploadChunkedToX(bytes: Buffer, filePath: string, mime: string, a
         form.append('segment_index', String(segment));
         form.append('media', bytes.subarray(offset, offset + X_CHUNK_BYTES), { filename: path.basename(filePath), contentType: mime });
         await axios.post(`${X_UPLOAD}/${encodeURIComponent(id)}/append`, form, {
-            headers: { ...auth, ...form.getHeaders() }, maxBodyLength: Infinity, maxContentLength: Infinity,
+            headers: { ...auth, ...form.getHeaders() }, maxBodyLength: Infinity, maxContentLength: Infinity, timeout: UPLOAD_TIMEOUT_MS,
         });
     }
 
-    const finalized = await axios.post(`${X_UPLOAD}/${encodeURIComponent(id)}/finalize`, undefined, { headers: auth });
+    const finalized = await axios.post(`${X_UPLOAD}/${encodeURIComponent(id)}/finalize`, undefined, { headers: auth, timeout: UPLOAD_TIMEOUT_MS });
     let processing = finalized.data?.data?.processing_info as { state?: string; check_after_secs?: number } | undefined;
     const deadline = Date.now() + X_PROCESSING_TIMEOUT_MS;
     while (processing && processing.state !== 'succeeded') {
@@ -119,7 +122,7 @@ async function uploadChunkedToX(bytes: Buffer, filePath: string, mime: string, a
         if (Date.now() > deadline) throw new Error('Timed out waiting for X to process the video.');
         const wait = Math.min(Math.max(Number(processing.check_after_secs) || 2, 1), 30);
         await new Promise(resolve => setTimeout(resolve, wait * 1000));
-        const status = await axios.get(X_UPLOAD, { params: { command: 'STATUS', media_id: id }, headers: auth });
+        const status = await axios.get(X_UPLOAD, { params: { command: 'STATUS', media_id: id }, headers: auth, timeout: UPLOAD_TIMEOUT_MS });
         processing = status.data?.data?.processing_info;
     }
     return id;
@@ -134,8 +137,11 @@ export async function shareToX(
     options?: { tokenProvider?: () => Promise<string>; onPublished?: PublicationObserver }
 ): Promise<string> {
     try {
-        const accessToken = await (options?.tokenProvider ? options.tokenProvider() : TokenManager.getValidToken('x'));
-        if (!accessToken) throw new Error('X: not authenticated — connect your account in Settings.');
+        const accessToken = await beforePublishing(async () => {
+            const token = await (options?.tokenProvider ? options.tokenProvider() : TokenManager.getValidToken('x'));
+            if (!token) throw new Error('X: not authenticated — connect your account in Settings.');
+            return token;
+        });
 
         const headers = {
             Authorization: `Bearer ${accessToken}`,
@@ -158,16 +164,17 @@ export async function shareToX(
             });
         }
 
-        let firstTweetId = '';
-        let previousTweetId = '';
+        const done = tweetData.alreadyPosted || [];
+        let firstTweetId = done[0]?.id || '';
+        let previousTweetId = done[done.length - 1]?.id || '';
 
         // Loop through tweets and post them as a Thread
-        for (let i = 0; i < threadPosts.length; i++) {
+        for (let i = done.length; i < threadPosts.length; i++) {
             const currentPost = threadPosts[i];
             
-            // 1. Upload media for THIS tweet
+            // 1. Upload media for THIS tweet; nothing is posted yet.
             const mediaIds: string[] = [];
-            if (currentPost.media && currentPost.media.length > 0) {
+            await beforePublishing(async () => { if (currentPost.media && currentPost.media.length > 0) {
                 if (currentPost.media.length > 4) throw new Error('X supports at most 4 images per post.');
                 const moving = currentPost.media.filter(file => ['.mp4', '.mov', '.gif'].includes(path.extname(file).toLowerCase()));
                 if (moving.length && currentPost.media.length > 1) throw new Error('An X post can have one video or GIF, or up to 4 images, not both.');
@@ -179,13 +186,13 @@ export async function shareToX(
                             mediaIds.push(mediaId);
                         } catch (uploadErr) {
                             Logger.error(`X: failed to upload media for ${path.basename(filePath)}:`, uploadErr);
-                            throw new Error(`X media upload failed for ${path.basename(filePath)}`);
+                            throw failure(`X media upload failed for ${path.basename(filePath)}`, uploadErr);
                         }
                     } else {
                         throw new Error(`X media file not found: ${path.basename(filePath)}`);
                     }
                 }
-            }
+            } });
 
             // 2. Prepare tweet payload
             const tweetPayload: Record<string, unknown> = {
@@ -206,7 +213,7 @@ export async function shareToX(
             const response = await axios.post(
                 'https://api.twitter.com/2/tweets',
                 tweetPayload,
-                { headers }
+                { headers, timeout: POST_TIMEOUT_MS }
             );
 
             const tweetId: string = response.data?.data?.id;
@@ -227,7 +234,7 @@ export async function shareToX(
             : error instanceof Error ? error.message : String(error);
 
         Logger.error('Error posting to X:', msg);
-        throw new Error(`Failed to post to X: ${msg}`);
+        throw failure(`Failed to post to X: ${msg}`, error);
     }
 }
 

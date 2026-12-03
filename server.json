@@ -1,0 +1,39 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.kareem2099/dotshare",
+  "title": "DotShare",
+  "description": "Draft, preview and publish posts and threads to X, LinkedIn, Bluesky, Mastodon, Dev.to and more.",
+  "websiteUrl": "https://dotsuite.dev/en/product/dotshare",
+  "repository": {
+    "url": "https://github.com/kareem2099/DotShare",
+    "source": "github"
+  },
+  "version": "3.2.3",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "dotshare-cli",
+      "version": "3.2.3",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "DOTSHARE_MEDIA_ROOTS",
+          "description": "Absolute image folders the agent may post from, separated by ':' (';' on Windows). Unset: text-only.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        },
+        {
+          "name": "DOTSHARE_HOME",
+          "description": "Where DotShare keeps accounts, drafts and receipts (default ~/.dotshare). Credentials stay in the OS keyring.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "filepath"
+        }
+      ]
+    }
+  ]
+}

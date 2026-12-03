@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import FormData from 'form-data';
 import { PublicationObserver } from './runtime';
+import { POST_TIMEOUT_MS, failure, markNotSent } from './delivery';
 
 export interface DiscordPostData {
     text: string;
@@ -12,6 +13,8 @@ export interface DiscordPostData {
 }
 
 export async function shareToDiscord(webhookUrl: string, postData: DiscordPostData, onPublished?: PublicationObserver): Promise<string> {
+    // Until the message request goes out, a failure has posted nothing.
+    let posting = false;
     try {
         const headers = {
             'Content-Type': 'application/json'
@@ -50,9 +53,10 @@ export async function shareToDiscord(webhookUrl: string, postData: DiscordPostDa
             localFiles.forEach((file, i) => form.append(`files[${i}]`, fs.readFileSync(file), path.basename(file)));
             body = form;
         }
+        posting = true;
         const response = await axios.post(url.href, body, {
             headers: body instanceof FormData ? body.getHeaders() : headers,
-            timeout: 60000, maxRedirects: 0,
+            timeout: POST_TIMEOUT_MS, maxRedirects: 0,
         });
         if (!response.data?.id || !response.data?.channel_id) throw new Error('Discord returned no message ID; check the channel before retrying.');
         const messageUrl = `https://discord.com/channels/${response.data.guild_id || '@me'}/${response.data.channel_id}/${response.data.id}`;
@@ -64,7 +68,7 @@ export async function shareToDiscord(webhookUrl: string, postData: DiscordPostDa
         const axiosError = error as { response?: { data?: { message?: string } } };
         const apiMessage = axiosError.response?.data?.message;
         Logger.error('Error posting to Discord:', apiMessage || errorMessage);
-        throw new Error(apiMessage || 'Failed to post to Discord');
+        throw failure(apiMessage || 'Failed to post to Discord', posting ? error : markNotSent(error));
     }
 }
 

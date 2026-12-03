@@ -1,4 +1,5 @@
 import { getPlatformHost, PublicationObserver, PublicationReceipt } from './runtime';
+import { POST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, failure, markNotSent } from './delivery';
 import axios from 'axios';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -34,7 +35,7 @@ export async function shareToTelegram(post: PostData, botToken?: string, chatId?
     }
 
     try {
-        if (scheduleDate) throw new Error('Use DotSuite cloud scheduling; Telegram bots cannot schedule messages directly.');
+        if (scheduleDate) throw markNotSent(new Error('Use DotSuite cloud scheduling; Telegram bots cannot schedule messages directly.'));
         Logger.info('[DotShare] Starting Telegram share...');
         Logger.info(`[DotShare] Chat ID: ${chatId}`);
         Logger.info(`[DotShare] Post text: ${post.text.substring(0, 50)}...`);
@@ -46,7 +47,7 @@ export async function shareToTelegram(post: PostData, botToken?: string, chatId?
             for (const mediaFile of post.media) {
                 if (!fs.existsSync(mediaFile)) {
                     Logger.warn(`[DotShare] Media file not found: ${mediaFile}`);
-                    throw new Error(`Telegram media file not found: ${path.basename(mediaFile)}`);
+                    throw markNotSent(new Error(`Telegram media file not found: ${path.basename(mediaFile)}`));
                 }
 
                 const ext = path.extname(mediaFile).toLowerCase();
@@ -81,11 +82,13 @@ export async function shareToTelegram(post: PostData, botToken?: string, chatId?
                 const mediaResponse = await axios.post(mediaUrl, formData, {
                     headers: {
                         'Content-Type': 'multipart/form-data'
-                    }
+                    },
+                    timeout: UPLOAD_TIMEOUT_MS,
                 });
 
+                // Telegram answers ok:false without sending the message.
                 if (!mediaResponse.data.ok) {
-                    throw new Error(`Telegram API error: ${mediaResponse.data.description}`);
+                    throw markNotSent(new Error(`Telegram API error: ${mediaResponse.data.description}`));
                 }
 
                 const receipt = telegramReceipt(chatId, mediaResponse.data.result?.message_id);
@@ -126,7 +129,7 @@ export async function shareToTelegram(post: PostData, botToken?: string, chatId?
         } else if (vscode) {
             vscode.window.showErrorMessage(errorMessage);
         }
-        throw new Error(errorMessage);
+        throw failure(errorMessage, error);
     }
 }
 
@@ -138,10 +141,10 @@ async function sendTextMessage(botToken: string, chatId: string, text: string): 
 
     const payload = { chat_id: chatId, text };
 
-    const response = await axios.post(url, payload);
+    const response = await axios.post(url, payload, { timeout: POST_TIMEOUT_MS });
 
     if (!response.data.ok) {
-        throw new Error(`Telegram API error: ${response.data.description}`);
+        throw markNotSent(new Error(`Telegram API error: ${response.data.description}`));
     }
 
     Logger.info(`[DotShare] Text sent successfully: ${response.data.result.message_id}`);

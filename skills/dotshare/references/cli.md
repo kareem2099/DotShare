@@ -8,6 +8,7 @@ show the preview and wait for a clear yes before `publish` or `schedule`.
 | Step | Command |
 |---|---|
 | Accounts | `dotshare accounts list` |
+| Footer for every post | `dotshare accounts footer <accountId> "#Hashtag"` / `--clear` |
 | Save a draft | `dotshare drafts create --input draft.json` |
 | Edit it | `dotshare drafts update <draftId> --revision N --input patch.json` |
 | One account's version | `dotshare drafts set-variant <draftId> <accountId> --revision N --input variant.json` |

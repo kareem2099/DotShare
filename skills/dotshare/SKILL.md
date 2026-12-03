@@ -97,6 +97,8 @@ the approval to the exact content.
 
 1. `list_accounts`: use only account IDs that exist. If the one they mean is
    missing, tell them how to add it (see [references/setup.md](references/setup.md)).
+   An account's `footer` is added by preview, so don't write it into the text. If the
+   user adds the same hashtags or line to every post, suggest saving it as a footer.
 2. `create_draft` with the base content; then `set_draft_variant` per account where
    the platforms differ. Check the result with `get_draft_variants`.
 3. `preview_draft`: fix any errors (`update_draft` / `set_draft_variant`) and
@@ -142,7 +144,9 @@ Keep it short: one row per account with the result and the link to every post.
 | work-linkedin | posted, link in the first comment | https://linkedin.com/… |
 
 Only "posted" (`Published`) means public; a Dev.to draft is "saved as a Dev.to
-draft". Anything else gets a plain reason and the next step. If a publish timed out
-or only partly went out, follow [references/recovery.md](references/recovery.md)
-before doing anything else, and never post again with a new request ID unless the
-user asks.
+draft". `Failed` means it wasn't sent: give the reason in plain words ("there was no
+internet connection, nothing was posted") and offer to publish again, which reuses the
+same request ID and continues a thread where it stopped. `NeedsReview` means it may
+have been posted: show the links and ask the user to check. For both, follow
+[references/recovery.md](references/recovery.md), and never post again with a new
+request ID unless the user asks.

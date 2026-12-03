@@ -3,12 +3,15 @@ import FormData from 'form-data';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Logger } from '../utils/Logger';
-import { PublicationObserver } from './runtime';
+import { PublicationObserver, PublicationReceipt } from './runtime';
+import { POST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, beforePublishing, failure } from './delivery';
 
 export interface MastodonPostData {
     text: string | string[];  // string[] = pre-split thread chunks from UI
     media?: string[];
     posts?: Array<{ text: string; media?: string[] }>;
+    /** Thread parts an earlier attempt already posted: posting continues after them, replying to the last. */
+    alreadyPosted?: PublicationReceipt[];
 }
 
 interface InstanceLimits {
@@ -143,6 +146,7 @@ async function uploadMedia(instance: string, filePath: string, auth: AxiosReques
     const response = await axios.post(`${instance}/api/v2/media`, formData, {
         ...auth,
         headers: { ...auth.headers, ...formData.getHeaders() },
+        timeout: UPLOAD_TIMEOUT_MS,
     });
 
     const mediaId = String(response.data.id);
@@ -181,24 +185,27 @@ export async function shareToMastodon(instanceUrl: string, accessToken: string, 
             });
         }
 
-        let firstPostUrl = '';
-        let parentId: string | undefined;
+        const done = postData.alreadyPosted || [];
+        let firstPostUrl = done[0]?.url || '';
+        let parentId: string | undefined = done[done.length - 1]?.id;
+        published = done.length;
 
-        for (let i = 0; i < threadPosts.length; i++) {
+        for (let i = done.length; i < threadPosts.length; i++) {
             const currentPost = threadPosts[i];
 
             // A failed upload aborts the post rather than publishing it without its images.
-            if ((currentPost.media?.length || 0) > limits.maxMedia) throw new Error(`This instance accepts at most ${limits.maxMedia} attachments.`);
-            const mediaIds: string[] = [];
-            for (const filePath of (currentPost.media || []).slice(0, limits.maxMedia)) {
-                mediaIds.push(await uploadMedia(instance, filePath, auth));
-            }
+            const mediaIds = await beforePublishing(async () => {
+                if ((currentPost.media?.length || 0) > limits.maxMedia) throw new Error(`This instance accepts at most ${limits.maxMedia} attachments.`);
+                const ids: string[] = [];
+                for (const filePath of (currentPost.media || []).slice(0, limits.maxMedia)) ids.push(await uploadMedia(instance, filePath, auth));
+                return ids;
+            });
 
             const body: Record<string, unknown> = { status: currentPost.text };
             if (mediaIds.length > 0) body.media_ids = mediaIds;
             if (parentId) body.in_reply_to_id = parentId;
 
-            const response = await axios.post(`${instance}/api/v1/statuses`, body, auth);
+            const response = await axios.post(`${instance}/api/v1/statuses`, body, { ...auth, timeout: POST_TIMEOUT_MS });
 
             if (!response.data?.id) throw new Error('Mastodon returned no status ID; check your account before retrying.');
             parentId = String(response.data.id);
@@ -214,6 +221,6 @@ export async function shareToMastodon(instanceUrl: string, accessToken: string, 
         const apiMessage = getApiError(error);
         Logger.error('Error posting to Mastodon:', apiMessage);
         // Earlier posts of a thread are already public, so say so rather than invite a duplicate retry.
-        throw new Error(published > 0 ? `${apiMessage} (${published} post(s) of the thread were already published)` : apiMessage);
+        throw failure(published > 0 ? `${apiMessage} (${published} post(s) of the thread were already published)` : apiMessage, error);
     }
 }

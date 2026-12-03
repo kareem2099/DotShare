@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **A saved footer per account.** `dotshare-agent accounts footer <id> "#FreeRave"` saves text that goes at the end of every post from that account: hashtags, or a line like "Made with DotShare". Preview adds it to the last post of a thread (or before an automatic split), counts it toward the limit and says it was added, so the approved text is exactly what's published. It's skipped when the text already contains it and for Dev.to articles; a post can leave it out with `addFooter: false`. `list_accounts` shows it, so agents don't add it twice. `--clear` removes it, and reconnecting an account keeps it.
+
+### Fixed
+- **A failed publish that sent nothing can be retried.** Every failure used to be treated as "may have been posted" (`NeedsReview`), so a draft stayed locked even when the network was down. Now a failure that proves nothing went out is `not_sent`: the connection never opened (DNS, no network route, refused, a connect timeout, a bad TLS certificate), the platform refused the request (400, 401, 403, 404, 413, 422, 429), or it failed while signing in or uploading media, before the post itself. The draft becomes **`Failed`** with a plain reason ("the server name could not be looked up (no internet or DNS). Nothing was posted"), and publishing again with the same request ID retries only what wasn't sent. Anything that may have reached the server, such as a dropped connection or a timeout after sending, is still `NeedsReview` and never resent.
+- **Threads continue where they stopped.** On a retry, Mastodon, Bluesky and X (with your own token) post only the remaining parts, replying to the last one posted. Bluesky receipts now keep each post's `cid` for that.
+- **A `Failed` draft that posted nothing can be edited**, previewed again and published with a new request ID.
+- **No more hanging publishes.** Requests that create a post time out after 60 seconds and media uploads after 5 minutes, on every platform.
+- The adapters keep the original error behind their readable messages, so the reason survives to the result.
+- The Publishing Library shows `Failed` with the reason and a **Publish again** button.
+- `doctor --client claude` no longer says local images are disabled. It can't read Claude Code's configuration, so it now says the image directories weren't inspected and points to `claude mcp get dotshare`. The same goes for `--client generic`.
+
 ## [3.8.2] - 2026-11-14 — "Skilled Agents"
 
 VS Code extension 3.8.2 and `dotshare-cli` 3.2.2. A rewritten agent skill that setup installs for every agent, and Antigravity support.

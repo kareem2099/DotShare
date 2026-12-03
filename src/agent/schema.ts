@@ -26,6 +26,7 @@ export const postSchema = z.object({
     autoSplit: z.boolean().default(false).describe('Split long text into numbered threads on supported platforms. Preview shows exact parts.'),
     overrides: z.record(accountIdSchema, overrideSchema).default({}).describe('Optional content override per account ID.'),
     firstComment: firstCommentSchema.optional(),
+    addFooter: z.boolean().optional().describe("Set false to leave out the accounts' saved footers (shown by list_accounts) for this post."),
     article: z.object({
         title: z.string().min(1).max(128),
         tags: z.array(z.string().regex(/^[a-z0-9]{1,30}$/)).max(4).default([]),
@@ -44,10 +45,14 @@ export const scheduleSchema = z.object({
     mediaUrls: z.array(z.url({ protocol: /^https$/ })).max(4).default([]),
     scheduledAt: z.iso.datetime({ offset: true }).describe('Future ISO 8601 timestamp with an explicit timezone or Z.'),
 }).strict();
+/** Text added to the end of every post from an account, e.g. hashtags or a signature line. */
+export const FOOTER_MAX = 500;
+export const footerSchema = z.string().trim().min(1).max(FOOTER_MAX);
 export const accountInputSchema = z.object({
     id: accountIdSchema,
     name: z.string().min(1).max(100),
     platform: platformSchema,
+    footer: footerSchema.optional(),
     credentials: z.record(z.string(), z.string().min(1)),
 }).strict();
 export type PostInput = z.infer<typeof postSchema>;
