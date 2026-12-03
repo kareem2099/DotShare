@@ -2,6 +2,17 @@
 
 ---
 
+## v3.8.3 — Safe Retries
+
+*December 3, 2026*
+
+- **Retry what never went out.** If nothing was posted, because there was no internet, the platform refused, or an image failed to upload, the post is marked **Failed** with a plain reason. Publish again with the same request and DotShare sends only what's missing, continuing a thread from the part that stopped. Anything that may have been posted is still never resent.
+- **Your footer on every post.** Save your hashtags or a signature line once with `dotshare-agent accounts footer <id> "…"`. It goes at the end of the last post, counts toward the limit and shows in the preview.
+- **No more hanging.** Posts time out after 60 seconds and uploads after 5 minutes.
+- **Edit a failed draft.** A draft that failed without posting anything can be edited and previewed again. The Publishing Library shows the reason and a **Publish again** button.
+
+---
+
 ## v3.8.2 — Skilled Agents
 
 *November 14, 2026*

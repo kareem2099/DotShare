@@ -5,9 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.8.3] - 2026-12-03 — "Safe Retries"
+
+VS Code extension 3.8.3 and `dotshare-cli` 3.2.3. A publish that sent nothing can be retried safely, threads continue where they stopped, and each account can have a saved footer.
 
 ### Added
+- **`npx -y dotshare-cli` starts the MCP server**, and the package carries the metadata the official MCP Registry needs (`mcpName`, `server.json`).
 - **A saved footer per account.** `dotshare-agent accounts footer <id> "#FreeRave"` saves text that goes at the end of every post from that account: hashtags, or a line like "Made with DotShare". Preview adds it to the last post of a thread (or before an automatic split), counts it toward the limit and says it was added, so the approved text is exactly what's published. It's skipped when the text already contains it and for Dev.to articles; a post can leave it out with `addFooter: false`. `list_accounts` shows it, so agents don't add it twice. `--clear` removes it, and reconnecting an account keeps it.
 
 ### Fixed

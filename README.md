@@ -24,15 +24,15 @@
 
 ---
 
-## 🆕 What's New in 3.8.2 — Skilled Agents
+## 🆕 What's New in 3.8.3 — Safe Retries
 
-- **A much better agent skill:** your AI agent writes native posts for each platform, compares choices and previews in small tables, and talks at your level. [What it changes](docs/AGENT_SKILL.md).
-- **Setup installs it for you** in Claude Code, Codex, Cursor and now **Antigravity**, or anywhere with `--skills-dir`. Run setup again after an upgrade to update it.
-- **Fair X charges:** the most a post can cost is held while it's pending, then you pay what X actually took and the rest is released.
+- **Retry what never went out:** when nothing was posted (no internet, the platform refused, an upload failed), the post is marked **Failed** with the reason, and publishing again retries only what wasn't sent. Threads continue from the part that stopped. Anything that may have been posted is still never resent.
+- **A saved footer per account:** `dotshare-agent accounts footer <id> "#YourTag"` adds your hashtags or signature line to every post, and the preview shows it.
+- **No more hanging publishes:** posts time out after 60 seconds and uploads after 5 minutes.
 
-Builds on 3.8: X posts through DotSuite with a monthly X budget. And on 3.7: sign-in on dotsuite.dev, browser sign-in for agents, `schedule_draft`, video and GIFs, Bluesky mentions and post stats.
+Builds on 3.8.2: an agent skill that setup installs for Claude Code, Codex, Cursor and Antigravity. And on 3.8: X posts through DotSuite with a monthly X budget, held and settled at what X actually charges.
 
-[Download VS Code 3.8.2 (.vsix)](https://github.com/kareem2099/DotShare/releases/download/v3.8.2/dotshare-3.8.2.vsix) · [CLI and MCP on npm](https://www.npmjs.com/package/dotshare-cli) · [Release notes and tarball](https://github.com/kareem2099/DotShare/releases/tag/v3.8.2)
+[Download VS Code 3.8.3 (.vsix)](https://github.com/kareem2099/DotShare/releases/download/v3.8.3/dotshare-3.8.3.vsix) · [CLI and MCP on npm](https://www.npmjs.com/package/dotshare-cli) · [Release notes and tarball](https://github.com/kareem2099/DotShare/releases/tag/v3.8.3)
 
 ---
 
@@ -109,7 +109,7 @@ composer drafts remain in their existing screen; no automatic migration occurs.
 code --install-extension freerave.dotshare
 ```
 
-**From GitHub:** download the `v3.8.2` VSIX above and run `code --install-extension ./dotshare-3.8.2.vsix`.
+**From GitHub:** download the `v3.8.3` VSIX above and run `code --install-extension ./dotshare-3.8.3.vsix`.
 For the shared Publishing Library, also complete the [MCP quick start](#quick-start-for-ai-agents).
 
 Also available on the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=freerave.dotshare) and [Open VSX](https://open-vsx.org/extension/freerave/dotshare) (VSCodium, Cursor, Windsurf and other compatible editors). Requires VS Code **1.90** or later.
