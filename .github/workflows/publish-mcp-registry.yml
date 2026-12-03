@@ -1,0 +1,89 @@
+name: Publish to MCP Registry
+
+# Runs after a GitHub release is published. The npm package is published by hand
+# before the release, so this waits for npm to serve it, then publishes server.json
+# with the CLI version from package.cli.json.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: mcp-registry
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # OIDC login to the MCP Registry
+      contents: read
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.21
+      SERVER_NAME: io.github.kareem2099/dotshare
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set the version in server.json
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version package.cli.json)
+          jq --arg v "$version" '.version = $v | .packages[0].version = $v' server.json > server.tmp && mv server.tmp server.json
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          jq '{name, version, package: .packages[0].version}' server.json
+
+      - name: Skip if this version is already in the registry
+        id: existing
+        run: |
+          set -euo pipefail
+          found=$(curl --fail --silent --show-error --get "https://registry.modelcontextprotocol.io/v0/servers" \
+            --data-urlencode "search=$SERVER_NAME" --data-urlencode "version=latest" \
+            | jq -r --arg n "$SERVER_NAME" --arg v "${{ steps.version.outputs.version }}" \
+              '[.servers[]? | (.server // .) | select(.name == $n and .version == $v)] | length')
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+          if [ "$found" != "0" ]; then echo "Version ${{ steps.version.outputs.version }} is already published."; fi
+
+      - name: Wait for npm to serve the package
+        if: steps.existing.outputs.found == '0'
+        run: |
+          set -euo pipefail
+          v="${{ steps.version.outputs.version }}"
+          for i in $(seq 1 40); do
+            name=$(curl --silent "https://registry.npmjs.org/dotshare-cli/$v" | jq -r '.mcpName // empty' || true)
+            if [ "$name" = "$SERVER_NAME" ]; then echo "npm serves dotshare-cli@$v"; exit 0; fi
+            echo "Waiting for dotshare-cli@$v on npm ($i/40)..."; sleep 30
+          done
+          echo "dotshare-cli@$v with mcpName $SERVER_NAME isn't on npm. Publish it, then run this workflow again." >&2
+          exit 1
+
+      - name: Install cosign
+        if: steps.existing.outputs.found == '0'
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        if: steps.existing.outputs.found == '0'
+        run: |
+          set -euo pipefail
+          os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          archive="mcp-publisher_${os}_${arch}.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Authenticate to MCP Registry
+        if: steps.existing.outputs.found == '0'
+        run: ./mcp-publisher login github-oidc
+
+      - name: Publish server to MCP Registry
+        if: steps.existing.outputs.found == '0'
+        run: ./mcp-publisher publish
