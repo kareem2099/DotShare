@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in DotShare doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please never paste tokens, API keys, passwords or webhook URLs here.
+        For a security problem, follow [SECURITY.md](https://github.com/kareem2099/DotShare/blob/master/SECURITY.md) instead of opening an issue.
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where did it happen?
+      options:
+        - MCP server / AI agent (dotshare-cli)
+        - CLI (dotshare or dotshare-agent)
+        - VS Code extension
+        - DotSuite scheduling or X through DotSuite
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options: [X, LinkedIn, Bluesky, Mastodon, Telegram, Discord, Dev.to, Not platform-specific]
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run ...
+        2. Ask the agent to ...
+        3. See ...
+  - type: textarea
+    id: output
+    attributes:
+      label: Error or output
+      description: The status and error from the result (for example Failed, NeedsReview and its reason), or `dotshare-agent doctor` output. Remove anything secret.
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: "dotshare-cli 3.2.3, VS Code extension 3.8.3, Claude Code, Node 22, Ubuntu 24.04"
+    validations:
+      required: true

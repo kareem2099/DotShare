@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check
+        run: npx tsc --noEmit -p .
+
+      - name: Unit and integration tests
+        run: npx jest
+        env:
+          TZ: UTC
+
+      - name: Build the extension and CLI bundles
+        run: node esbuild.js --production
+
+# The end-to-end scripts (scripts/verify-*.cjs) need a real OS keyring, so they
+# run locally before each release rather than here.

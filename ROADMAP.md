@@ -1,88 +1,67 @@
 # 🗺️ DotShare Roadmap
 
-> **Current release:** VS Code extension `v3.6.1` · `dotshare-cli` `v3.0.1` (MCP server and CLI)\
-> **Next milestone:** `v3.6.2` — Reliability\
+> **Current release:** VS Code extension `v3.8.3` · `dotshare-cli` `v3.2.3` (MCP server and CLI)\
+> **Next milestone:** `v3.9.0` — Calendar & Articles\
 > **Principle:** Everything that runs on the user's machine with their own accounts stays free and open source. Paid DotSuite plans cover what runs on DotSuite servers.\
-> **Companion:** [AI Release Copilot roadmap](AI_RELEASE_COPILOT_ROADMAP.md)
+> **Companion:** [AI Release Copilot roadmap](docs/AI_RELEASE_COPILOT_ROADMAP.md)
 
 ---
 
 ## 🧭 Overview
 
 ```
-v3.0 – v3.4  ████████████████████  WebView shell, cloud scheduling, SaaS auth, CodeSnap        ✅ Done
-v3.5.x       ████████████████████  AI release copilot, Smart CTA hub, Dev.to articles, Mastodon ✅ Done
-v3.6.0       ████████████████████  Local MCP server & shared Publishing Library                ✅ Done
-v3.6.1       ████████████████████  Field fixes: Bluesky facets, LinkedIn first comment, locks  ✅ Done
+v3.0 – v3.5  ████████████████████  WebView shell, cloud scheduling, CodeSnap, AI release copilot ✅ Done
+v3.6.x       ████████████████████  Local MCP server & shared Publishing Library                ✅ Done
+v3.7.0       ████████████████████  Connect: sign-in on dotsuite.dev, agent sign-in, video, stats ✅ Done
+v3.8.x       ████████████████████  X through DotSuite, agent skill, safe retries, footers      ✅ Done
 ──────────────────────────────────────────────────────────────────────────────────────────────────────
-v3.7.0       ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓  Connect: sign-in on dotsuite.dev, agent sign-in, video, stats 🚀 Releasing
-v3.7.x       ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  Reliability & verified publishing: CI, read-back checks      ⏳ Next
-v3.8.0       ░░░░░░░░░░░░░░░░░░░░  Multi-account cloud & remote MCP (paid plans)              🔵 Planned
-v3.9.0       ░░░░░░░░░░░░░░░░░░░░  Trust & teams: provenance view, approvals, analytics       🔵 Backlog
+v3.9.0       ░░░░░░░░░░░░░░░░░░░░  Calendar & Articles: one calendar, stored article images      ⏳ Next
+v3.10.0      ░░░░░░░░░░░░░░░░░░░░  Conversations & Video: replies, YouTube, TikTok               🔵 Planned
+Later        ░░░░░░░░░░░░░░░░░░░░  Multi-account cloud, remote MCP, teams                        🔵 Planned
 ```
 
-Each milestone lists its CLI version where the MCP server or CLI changes. Plans: **Free** / **Pro** / **Max**.
+---
+
+## ⏳ v3.9.0 — Calendar & Articles
+
+> **Why:** Nobody, human or agent, can see what is scheduled across platforms, articles can't really be scheduled, and article images are uploaded by hand. Design: [Content calendar](docs/design/CONTENT_CALENDAR.md).
+
+- [ ] **`DEVTO_COVER_FIX`** — Scheduled Dev.to articles stop inlining a temporary upload as their cover; it disappeared after 7 days.
+- [ ] **`SCHEDULED_ARTICLES`** — Dev.to articles scheduled with their own title, tags, series, cover and canonical URL instead of fields stored in the token.
+- [ ] **`ARTICLE_MEDIA`** — Article images stored by DotSuite permanently, de-duplicated and stripped of EXIF/GPS, with a storage allowance per plan; `upload_article_image` for agents.
+- [ ] **`CALENDAR`** — One calendar of scheduled posts, threads and articles per user, and a read-only `get_calendar` tool with counts and empty days.
+- [ ] **`EDIT_SCHEDULED`** — Edit a scheduled post from a new preview instead of only cancelling it.
+- [ ] **`DELETE_DRAFT`** — Delete a draft that has no publication attempt.
+- [ ] **`LOCAL_READ_BACK`** — When a Mastodon or Bluesky part was sent but its receipt never saved, look for it on the account before marking it for review, as DotSuite already does for X.
+- [ ] **`PART_PHASES`** — Record whether each thread part was uploading or posting, so a crash during an upload can resume safely.
+- [ ] **`MASTODON_STATS`** — Read Mastodon engagement from the public API when the token has no read scope.
 
 ---
 
-## 🚀 v3.7.0 — Connect (release checklist)
+## 🔵 v3.10.0 — Conversations & Video
 
-> **Built and pushed:** sign-in on `dotsuite.dev/api/connect`, agent browser sign-in and X refresh, `schedule_draft`, `get_post_stats`, video/GIF, Bluesky mentions, Claude Code/Cursor setup (see Completed). Ship once the items below are done.\
-> **CLI:** `3.1.0`
+> **Why:** Readers' comments led to three fixes in 3.8.3, and video is what Reels, Shorts and TikTok reward. YouTube and TikTok depend on platform app reviews, which start now.
 
-### 🌐 Before tagging
-- [ ] **`ENV_AND_LIMITS`** — Set `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` and `X_CLIENT_ID` on the `dotsuite` deployment (rate limits use its Postgres limiter). `/api/connect/health` must report both platforms before 3.7.0 ships.
-- [ ] **`OAUTH_REDIRECTS`** — Add `https://dotsuite.dev/api/connect/linkedin/callback` and `https://dotsuite.dev/api/connect/x/callback` to the LinkedIn and X apps, keeping the Vercel callbacks during the transition.
-- [ ] **`RETIRE_VERCEL`** — Keep the old server running, not redirecting, until older extensions age out: 3.6.x refuses HTTP redirects, so a redirect would break X token refresh for those users. Then shut it down.
-
----
-
-## ⏳ v3.7.x — Reliability & Verified Publishing
-
-> **Why:** Every real post during the 3.6 launch found a bug the tests missed, and the release took several manual steps. This milestone makes breakage visible before users see it.\
-> **CLI:** `3.1.x`
-
-- [ ] **`CI_PIPELINE`** — GitHub Actions on every push and pull request: type-check, lint, all Jest suites, `verify-agent`, `verify-security`, `verify-library`, and building the VSIX and CLI tarball. The repository has no workflows today.
-- [ ] **`TOKEN_EXPIRY`** — Browser-connected accounts record their expiry and `doctor` warns a week ahead (3.7.0). Still to do: `preview_post`/`preview_draft` warnings, and expiry for tokens pasted with `accounts add`.
-- [ ] **`RELEASE_SCRIPT`** — `npm run release <version>`: one source of truth for the extension, CLI and in-code client versions; create the CHANGELOG and What's New sections; build both artifacts and verify their contents; print the exact publish commands (`npm publish ./artifacts/…`, not `artifacts/…`).
-- [ ] **`LEGACY_SECRET_CLEANUP`** — Clear All Credentials also removes secrets from removed platforms (Reddit).
-
-### ✅ Verified publishing
-- [ ] **`POST_PUBLISH_CHECK`** — After publishing, read the post back from the platform and record in the receipt whether images, links, hashtags and the first comment are present. This would have caught the thread images that went out without media.
-- [ ] **`LINK_CARDS`** — Rich previews for links: an external embed on Bluesky and an `ARTICLE` share on LinkedIn.
-- [ ] **`LIVE_SMOKE_TESTS`** — A pre-release script that posts a text post, a thread and an image post to test accounts on each platform, verifies them, then deletes them.
-- [ ] **`EXTENSION_PARITY`** — The VS Code composer gets the LinkedIn first-comment field and a NeedsReview view in the Publishing Library, matching the MCP.
-
-### ☁️ Cloud scheduling checks (`dotsuite-core`)
-- [ ] **`SCHEDULED_E2E`** — Verified scheduled posts on the live server for Mastodon and Bluesky (not yet tested since the SSRF and Bluesky fixes).
-- [ ] **`FAILED_POST_ALERTS`** — Notify the user when a scheduled post fails; today it fails silently.
-- [ ] **`DAILY_LIMITS`** — Optional per-account daily caps, starting with X, to protect accounts from automated over-posting.
+- [ ] **`COMMENT_REPLIES`** — Read replies to your posts and answer them from a preview, starting with Bluesky and Mastodon; X through DotSuite, metered like posts.
+- [ ] **`YOUTUBE`** — Upload videos and Shorts once Google verifies the app (unverified apps can only upload private videos).
+- [ ] **`TIKTOK`** — Post through the Content Posting API once TikTok's audit passes (unaudited apps post privately).
+- [ ] **`X_VIDEO_CLOUD`** — Video for X posts that go through DotSuite.
 
 ---
 
-## 🔵 v3.8.0 — Multi-Account Cloud & Remote MCP
+## 🔵 Later — Cloud, Teams & Verified Publishing
 
-> **Why:** Local multi-account publishing is free and already works in the MCP. Running it on DotSuite servers is what paid plans pay for.\
-> **CLI:** `3.2.0`
-
-- [ ] **`CLOUD_MULTI_ACCOUNT`** — `dotsuite-core` stores one credential per user and platform (`ds_credentials_user_platform`). Key credentials by account instead. Accounts per platform: Free 1, Pro 3, Max unlimited.
-- [ ] **`EXTENSION_MULTI_ACCOUNT`** — Named accounts in the VS Code composer, shared with the MCP library.
-- [ ] **`REMOTE_MCP`** — A hosted MCP endpoint on DotSuite with OAuth sign-in, so ChatGPT and Claude.ai can draft and schedule without installing anything. Available on every plan within its scheduling quota.
-- [ ] **`RELEASE_CAMPAIGNS`** — Schedule one release across several platforms and accounts as a single campaign. Free: one per month; Pro and Max: unlimited.
+- [ ] **`CLOUD_MULTI_ACCOUNT`** — Several accounts per platform on DotSuite. Free 1, Pro 3, Max unlimited.
+- [ ] **`REMOTE_MCP`** — A hosted MCP endpoint with OAuth sign-in, so ChatGPT and Claude.ai can draft and schedule without installing anything.
+- [ ] **`RELEASE_CAMPAIGNS`** — Schedule one release across several platforms and accounts as a single campaign.
 - [ ] **`SYNCED_DRAFTS`** — Drafts and the approval queue synced across devices (Pro and Max).
-- [ ] **`PRICING_PAGE`** — Update the DotSuite pricing page, README and `products.ts` together whenever plan features change.
-
----
-
-## 🔵 v3.9.0 — Trust & Teams
-
-> **Why:** A review step only helps if the reviewer can see what changed and where each claim came from (suggested by a reader on the Part 1 article).
-
-- [ ] **`PROVENANCE_VIEW`** — Compare draft revisions, and show the sources (commits, changelog lines, links) next to the AI-written claims they support.
 - [ ] **`TEAM_APPROVALS`** — Shared libraries with reviewer roles and approvals bound to a revision (Max).
-- [ ] **`HOSTED_AI`** — AI generation without a personal key, as a monthly credit allowance on Pro and Max.
-- [ ] **`ANALYTICS_AND_COMMENTS`** — Replies from supported platforms, and engagement in the VS Code library (agents have `get_post_stats` since 3.7.0).
-- [ ] **`CODESNAP_RELEASE_BRIDGE`** — Suggest a CodeSnap image from the key changes in a release diff.
+- [ ] **`PROVENANCE_VIEW`** — Compare draft revisions and show the sources next to the AI-written claims they support.
+- [ ] **`POST_PUBLISH_CHECK`** — Read each post back and record in the receipt whether images, links and the first comment are present.
+- [ ] **`LINK_CARDS`** — Rich link previews on Bluesky and LinkedIn.
+- [ ] **`FAILED_POST_ALERTS`** — Notify the user when a scheduled post fails.
+- [ ] **`TOKEN_EXPIRY`** — Expiry warnings in previews and for tokens pasted with `accounts add`.
+- [ ] **`RELEASE_SCRIPT`** — `npm run release <version>`: one source of truth for every version string, both artifacts built and verified, and the exact publish commands printed.
 
 ---
 
@@ -91,10 +70,21 @@ Each milestone lists its CLI version where the MCP server or CLI changes. Plans:
 - [ ] **`WORKSPACES_LAYOUT`** — Split the repository into npm workspaces (`packages/core`, `packages/extension`, `packages/cli`) so the CLI no longer publishes by copying `package.cli.json` over `package.json`.
 - [ ] **`DEPENDENCY_HYGIENE`** — Keep Dependabot alerts at zero; record dismissals with a reason (like the dev-only `deepmerge` alert, which has no fixed version).
 - [ ] **`TOOLING`** — Keep `@vscode/vsce` current (4.x).
+- [x] **`CI_PIPELINE`** — GitHub Actions on every push and pull request: lint, type-check, all Jest suites and the production build. The `verify-*` scripts need a real OS keyring and run locally before each release.
 
 ---
 
 ## ✅ Completed
+
+### v3.8.3 — Safe Retries (December 2026)
+- [x] A publish that provably sent nothing is `Failed` and can be retried with the same request ID; threads on Mastodon, Bluesky and X continue from the part that stopped. Anything that may have been posted is still never resent.
+- [x] Timeouts on every request (60 s per post, 5 min per upload); a retry is refused if the posts it would send changed.
+- [x] A saved footer per account; `npx -y dotshare-cli` starts the MCP server; listed in the official MCP Registry, published automatically after each release.
+- [x] DotSuite: X posts with no answer are looked up before they're charged; crashed holds settled hourly; a bounded wait for the publishing lock.
+
+### v3.8.0 – v3.8.2 — Fair X & Skilled Agents (November 2026)
+- [x] X posts through DotSuite with a monthly X budget, held and settled at what X actually deducts.
+- [x] A rewritten agent skill that `setup` installs for Claude Code, Codex, Cursor and Antigravity, or any agent with `--skills-dir`.
 
 ### v3.7.0 — Connect (November 2026)
 - [x] Auth server security fixes: editor scheme allowlist, required LinkedIn state, no client-supplied `userId` (deployed to the Vercel server November 11).
@@ -139,8 +129,8 @@ Each milestone lists its CLI version where the MCP server or CLI changes. Plans:
 | Encryption, locks, redaction, HTTP hardening | `src/security/` |
 | Scheduler, billing, media API | `dotsuite-core`, private repository (`core.dotsuite.dev`) |
 | Website, dashboard, pricing | `dotsuite` (`dotsuite.dev`) |
-| OAuth for LinkedIn and X | `dotshare-auth-server` (`dotshare-auth-server.vercel.app`), merging into `dotsuite.dev` in v3.7.0 |
+| OAuth for LinkedIn and X | `dotsuite.dev/api/connect` (since v3.7.0) |
 
 ---
 
-*Last updated: November 2026*
+*Last updated: December 2026*

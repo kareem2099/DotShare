@@ -76,3 +76,6 @@ articles/
 media/app-backup.ts
 
 artifacts/
+
+# Personal editor workspace
+*.code-workspace

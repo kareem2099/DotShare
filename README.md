@@ -2,76 +2,88 @@
 
 <img src="https://raw.githubusercontent.com/kareem2099/DotShare/master/assets/icons/icon.png" alt="DotShare logo" width="96" height="96">
 
-# DotShare — Share Code Updates to LinkedIn, X, Bluesky, Mastodon & Dev.to from VS Code
+# DotShare
 
-**Write, generate with AI, and publish developer updates, threads, code snapshots and Dev.to articles without leaving your editor.**
+**Let AI agents draft and publish posts to X, LinkedIn, Bluesky, Mastodon, Telegram, Discord and Dev.to, only after you approve the exact preview.**
 
+MCP server · CLI · VS Code extension · free and open source
+
+[![CI](https://github.com/kareem2099/DotShare/actions/workflows/ci.yml/badge.svg)](https://github.com/kareem2099/DotShare/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/dotshare-cli?label=dotshare-cli&logo=npm&color=cb3837)](https://www.npmjs.com/package/dotshare-cli)
 [![VS Marketplace Version](https://img.shields.io/visual-studio-marketplace/v/freerave.dotshare?label=VS%20Marketplace&logo=visualstudiocode&color=007ACC)](https://marketplace.visualstudio.com/items?itemName=freerave.dotshare)
-[![Installs](https://img.shields.io/visual-studio-marketplace/i/freerave.dotshare?color=10b981)](https://marketplace.visualstudio.com/items?itemName=freerave.dotshare)
 [![Open VSX](https://img.shields.io/open-vsx/v/freerave/dotshare?label=Open%20VSX&color=a60ee5)](https://open-vsx.org/extension/freerave/dotshare)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.kareem2099%2Fdotshare-6ea8ff)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.kareem2099/dotshare)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/kareem2099/DotShare/blob/master/LICENSE)
-[![GitHub Stars](https://img.shields.io/github/stars/kareem2099/DotShare?style=flat&logo=github)](https://github.com/kareem2099/DotShare)
 [![DotShare MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/kareem2099/DotShare/badges/score.svg)](https://glama.ai/mcp/servers/kareem2099/DotShare)
 
-[Install](#-install) · [MCP quick start](#quick-start-for-ai-agents) · [Publishing Library](docs/PUBLISHING_LIBRARY.md) · [Changelog](CHANGELOG.md) · [Website](https://dotsuite.dev/en/product/dotshare)
+[Get started](#get-started) · [How it works](#how-it-works) · [Agent guide](docs/AGENT_INTEGRATION.md) · [Changelog](CHANGELOG.md) · [Website](https://dotsuite.dev/en/product/dotshare)
 
 </div>
 
 ---
 
-**DotShare** is a free, open-source **VS Code extension for building in public**. It turns your commits, changelog and code into posts for **LinkedIn, X (Twitter), Bluesky, Mastodon, Telegram, Discord and Dev.to**, then publishes them directly from the editor. Generate drafts with **Gemini, OpenAI, Claude, DeepSeek or Grok**, build threads, attach images, capture **CodeSnap** code screenshots, create **GitHub Gists**, and schedule posts through **[DotSuite](https://dotsuite.dev)** cloud.
+## Why DotShare
 
-> Part of **[DotSuite](https://dotsuite.dev)**, a family of developer tools for VS Code, Next.js and Python.
+- **Your agent writes, you decide.** An agent saves a draft and asks for a preview: the exact text per account, thread parts, character counts, images and any X cost. Publishing needs that preview's ID, and any edit invalidates it.
+- **Safe to retry.** Every publish has a request ID and a journal on disk. A failure that provably sent nothing can be retried and a thread continues where it stopped; anything that may have reached the platform is never resent.
+- **Your keys stay yours.** Credentials live in your OS keyring and never pass through tool arguments.
+- **Native on every platform.** Threads on X, Bluesky and Mastodon, LinkedIn's link in the first comment, Dev.to articles, per-account variants and a saved footer per account.
+- **One engine, three ways in.** The same drafts, previews and receipts from an AI agent over MCP, from the terminal, or from VS Code.
+
+> Part of **[DotSuite](https://dotsuite.dev)**, a family of developer tools. DotSuite also schedules posts and publishes X posts with a monthly X budget.
+
+## How it works
+
+```
+ agent / CLI / VS Code
+        │  create_draft
+        ▼
+   Draft ──preview_draft──▶ Preview ──you approve──▶ publish_draft ──▶ X · LinkedIn · Bluesky · Mastodon
+                              │                            │              Telegram · Discord · Dev.to
+                              │ exact text, limits,        │
+                              │ images, X cost             ▼
+                              └── any edit = new preview   receipts + journal (retry-safe)
+```
+
+**Latest release:** 3.8.3, *Safe Retries*: a failure that sent nothing can be retried, threads continue where they stopped, and each account can have a saved footer. [What's new](WHATS_NEW.md) · [Release](https://github.com/kareem2099/DotShare/releases/latest)
 
 ---
 
-## 🆕 What's New in 3.8.3 — Safe Retries
+## Get started
 
-- **Retry what never went out:** when nothing was posted (no internet, the platform refused, an upload failed), the post is marked **Failed** with the reason, and publishing again retries only what wasn't sent. Threads continue from the part that stopped. Anything that may have been posted is still never resent.
-- **A saved footer per account:** `dotshare-agent accounts footer <id> "#YourTag"` adds your hashtags or signature line to every post, and the preview shows it.
-- **No more hanging publishes:** posts time out after 60 seconds and uploads after 5 minutes.
+### Quick start for AI agents
 
-Builds on 3.8.2: an agent skill that setup installs for Claude Code, Codex, Cursor and Antigravity. And on 3.8: X posts through DotSuite with a monthly X budget, held and settled at what X actually charges.
-
-[Download VS Code 3.8.3 (.vsix)](https://github.com/kareem2099/DotShare/releases/download/v3.8.3/dotshare-3.8.3.vsix) · [CLI and MCP on npm](https://www.npmjs.com/package/dotshare-cli) · [Release notes and tarball](https://github.com/kareem2099/DotShare/releases/tag/v3.8.3)
-
----
-
-## Quick start for AI agents
-
-DotShare now includes a local **MCP server** and an agent CLI. Connect Codex or another
-MCP client, then ask it to preview or publish posts, images and threads to named
-accounts on LinkedIn, X, Bluesky, Mastodon, Telegram, Discord and Dev.to. Per-account
-content, multiple accounts, durable retry protection and DotSuite cloud scheduling
-are available through structured tools.
-
-Use Node.js 22.12+ and an unlocked OS credential store. Install the CLI and MCP
-server from npm, then connect your MCP client and a publishing account.
+Works with Claude Code, Codex, Cursor, Antigravity and any MCP client. Use Node.js 22.12+ and an unlocked OS credential store.
 
 ```sh
 npm install -g dotshare-cli
-dotshare-agent setup                     # Codex; or --client claude / cursor / antigravity. Also installs the agent skill
-dotshare-agent accounts connect work-linkedin --platform linkedin   # LinkedIn/X: sign in in the browser
-dotshare-agent accounts add personal-mastodon --platform mastodon
-dotshare-agent doctor --account personal-mastodon
+dotshare-agent setup --client claude     # or codex, cursor, antigravity, generic. Also installs the agent skill
+dotshare-agent accounts connect work-linkedin --platform linkedin   # LinkedIn and X: sign in in the browser
+dotshare-agent accounts add personal-mastodon --platform mastodon   # other platforms: hidden prompts
+dotshare-agent doctor --check-accounts
 ```
 
-`accounts connect` opens your browser to sign in to LinkedIn or X. For other platforms,
-`accounts add` asks for the credentials in hidden terminal prompts. Setup also installs the
-DotShare [agent skill](docs/AGENT_SKILL.md), which teaches your agent the
-draft → preview → approval workflow. Any other MCP client works too: `--client generic`
-prints the server entry, and `--skills-dir <dir>` puts the skill wherever your agent reads
-skills. After setup, reconnect or restart your MCP client. Try this prompt to save a draft and prepare a preview:
+Setup connects the MCP server and installs the DotShare [agent skill](docs/AGENT_SKILL.md), which teaches your agent native posts for each platform and the draft → preview → approval workflow. `--skills-dir <dir>` puts the skill wherever another agent reads skills. Restart your MCP client, then try:
 
-> Use DotShare to save a draft titled “My first DotShare post” for `personal-mastodon` with the text “Hello from DotShare!” and prepare a preview for me to review.
+> Use DotShare to save a draft titled "My first DotShare post" for `personal-mastodon` with the text "Hello from DotShare!" and prepare a preview for me to review.
 
-To review it in VS Code, install the extension and run **DotShare: Open Publishing Library**
-from the Command Palette. Open the draft and review it before selecting **Publish this saved preview**.
-The receipt includes the result for each account and the post URL when the platform returns one.
+Prefer not to install globally? `npx -y dotshare-cli` starts the MCP server directly. DotShare is in the [official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.kareem2099/dotshare) as `io.github.kareem2099/dotshare`.
 
-Upgrading an existing library? Stop active publications, run `dotshare-agent security protect`,
-and restart all DotShare MCP clients and VS Code windows. Linux requires an unlocked Secret Service
-session. See the [upgrade and recovery guide](SECURITY.md#upgrading-an-existing-library).
+### 📦 In VS Code
+
+Open Extensions (`Ctrl+Shift+X` / `Cmd+Shift+X`), search **DotShare** and click **Install**, or run `code --install-extension freerave.dotshare`. Also on [Open VSX](https://open-vsx.org/extension/freerave/dotshare) for VSCodium, Cursor and Windsurf. Requires VS Code **1.90** or later.
+
+1. Click the **DotShare** icon in the Activity Bar.
+2. On a platform card, add your credentials (see the [setup guides](#-platform-setup-guides)).
+3. Click **✨ Create Post**, write or generate your post, and press **Share** (or `Ctrl+Enter`).
+
+Run **DotShare: Open Publishing Library** to work with the same drafts and templates your agent uses.
+
+### ⌨️ From the terminal
+
+The `dotshare` CLI runs the same flow: `dotshare drafts create`, `dotshare drafts preview`, then `dotshare drafts publish` with the preview ID. The **DotShare CLI** section below and the [agent guide](docs/AGENT_INTEGRATION.md) list every command.
+
+### Drafts, templates and the Publishing Library
 
 Saved drafts have explicit **Draft → Preview → Published** states, with separate
 in-progress/uncertain results and publication URLs. Editing invalidates the preview;
@@ -96,30 +108,9 @@ composer drafts remain in their existing screen; no automatic migration occurs.
 
 → [Publishing Library guide](docs/PUBLISHING_LIBRARY.md)
 
-→ [Agent setup, Codex configuration, examples and supported limits](docs/AGENT_INTEGRATION.md)
+→ [Agent setup, configuration, examples and supported limits](docs/AGENT_INTEGRATION.md)
 
----
-
-## 📦 Install
-
-**From VS Code:** open Extensions (`Ctrl+Shift+X` / `Cmd+Shift+X`), search **DotShare**, and click **Install**.
-
-**From the command line:**
-
-```bash
-code --install-extension freerave.dotshare
-```
-
-**From GitHub:** download the `v3.8.3` VSIX above and run `code --install-extension ./dotshare-3.8.3.vsix`.
-For the shared Publishing Library, also complete the [MCP quick start](#quick-start-for-ai-agents).
-
-Also available on the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=freerave.dotshare) and [Open VSX](https://open-vsx.org/extension/freerave/dotshare) (VSCodium, Cursor, Windsurf and other compatible editors). Requires VS Code **1.90** or later.
-
-### Quick start
-
-1. Click the **DotShare** icon in the Activity Bar.
-2. On a platform card, add your credentials (see the [setup guides](#-platform-setup-guides)).
-3. Click **✨ Create Post**, write or generate your post, and press **Share** (or `Ctrl+Enter`).
+Upgrading an existing library? Stop active publications, run `dotshare-agent security protect`, and restart all DotShare MCP clients and VS Code windows. Linux requires an unlocked Secret Service session. See the [upgrade and recovery guide](SECURITY.md#upgrading-an-existing-library).
 
 ---
 

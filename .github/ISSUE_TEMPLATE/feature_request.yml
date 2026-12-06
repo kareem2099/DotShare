@@ -1,0 +1,30 @@
+name: Feature request
+description: Suggest something DotShare should do.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation or problem, before the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where would it live?
+      multiple: true
+      options:
+        - MCP server / AI agent
+        - CLI
+        - VS Code extension
+        - DotSuite (scheduling, X, dashboard)
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Examples, links, or how you work around it today.

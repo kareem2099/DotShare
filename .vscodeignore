@@ -43,7 +43,8 @@ skills/
 IMAGE_UPLOAD_FLOW.md
 REDDIT_CODE_REVIEW.md
 ROADMAP.md
-AI_RELEASE_COPILOT_ROADMAP.md
+docs/AI_RELEASE_COPILOT_ROADMAP.md
+docs/design/
 DotShare.code-workspace
 dotshare-devto.md
 articles/
