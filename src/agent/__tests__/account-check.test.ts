@@ -25,7 +25,7 @@ function add(platform: Platform): void {
     if (platform === 'discord') credentials.webhookUrl = 'https://discord.com/api/webhooks/123/private_webhook';
     store.add({ id: platform, name: platform, platform, credentials });
 }
-it('checks all seven identities with GET only; no posts, sessions or uploads are created', async () => {
+it('checks the six token identities with GET only; no posts or uploads are created', async () => {
     jest.mocked(axios.get).mockImplementation(async url => {
         const ref = String(url);
         if (ref.includes('verify_credentials')) return { data: { acct: 'me@social.example' } };
@@ -34,18 +34,37 @@ it('checks all seven identities with GET only; no posts, sessions or uploads are
         if (ref.endsWith('getMe')) return { data: { ok: true, result: { username: 'MyBot' } } };
         if (ref.endsWith('getChat')) return { data: { ok: true, result: { id: 123 } } };
         if (ref.includes('discord.com')) return { data: { id: '123', name: 'My Webhook' } };
-        if (ref.includes('resolveHandle')) return { data: { did: 'did:plc:public' } };
         return { data: { username: 'mydevto' } };
     });
-    for (const platform of ['mastodon', 'x', 'linkedin', 'telegram', 'discord', 'bluesky', 'devto'] as Platform[]) {
+    for (const platform of ['mastodon', 'x', 'linkedin', 'telegram', 'discord', 'devto'] as Platform[]) {
         add(platform);
         const result = await checkAccount(store, store.get(platform));
-        expect(result.status).toBe(platform === 'bluesky' ? 'warn' : 'pass');
+        expect(result.status).toBe('pass');
         expect(result.identity).toBeTruthy();
         expect(JSON.stringify(result)).not.toContain('private-');
     }
     expect(axios.post).not.toHaveBeenCalled(); expect(axios.put).not.toHaveBeenCalled(); expect(axios.delete).not.toHaveBeenCalled();
     for (const call of jest.mocked(axios.get).mock.calls) expect(call[1]).toMatchObject({ timeout: 10000, maxRedirects: 0 });
+});
+it('signs in to Bluesky with the app password, which proves it works, and posts nothing', async () => {
+    add('bluesky');
+    jest.mocked(axios.post).mockResolvedValue({ data: { did: 'did:plc:public', handle: 'me.bsky.social', accessJwt: 'private-session' } });
+    const result = await checkAccount(store, store.get('bluesky'));
+    expect(result).toMatchObject({ status: 'pass', identity: '@me.bsky.social' });
+    expect(JSON.stringify(result)).not.toContain('private-');
+    const [url, body, options] = jest.mocked(axios.post).mock.calls[0];
+    expect(url).toBe('https://bsky.social/xrpc/com.atproto.server.createSession');
+    expect(body).toEqual({ identifier: 'private-bluesky-identifier', password: 'private-bluesky-password' });
+    expect(options).toMatchObject({ timeout: 10000, maxRedirects: 0 });
+    expect(axios.post).toHaveBeenCalledTimes(1);
+});
+it('says how to replace a refused Bluesky app password', async () => {
+    add('bluesky');
+    jest.mocked(axios.post).mockRejectedValue({ isAxiosError: true, message: 'private-bluesky-password', response: { status: 401 } });
+    const result = await checkAccount(store, store.get('bluesky'));
+    expect(result.status).toBe('fail');
+    expect(result.fix).toContain('accounts add bluesky --platform bluesky');
+    expect(JSON.stringify(result)).not.toContain('private-');
 });
 it('handles authentication, read-scope and rate-limit failures without exposing secrets', async () => {
     add('mastodon');

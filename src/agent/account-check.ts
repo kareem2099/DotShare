@@ -58,11 +58,12 @@ export const checkAccount: CheckAccount = async (store, account) => {
                 identity = data.username; break;
             }
             case 'bluesky': {
-                // Read-only handle lookup avoids creating/rotating a login session.
-                // It cannot prove that an app password is still valid.
-                const { data } = await axios.get('https://bsky.social/xrpc/com.atproto.identity.resolveHandle', { ...options, params: { handle: credentials.identifier } });
-                if (typeof data.did !== 'string' || !data.did.startsWith('did:')) throw new Error('Bluesky handle could not be resolved.');
-                return { ...base, status: 'warn', identity: cleanIdentity(data.did), message: 'Handle resolved and local credentials are readable. App-password validity was not tested; no session was created.' };
+                // Signs in with the app password, which proves it still works. This
+                // creates a session and posts nothing.
+                const { data } = await axios.post('https://bsky.social/xrpc/com.atproto.server.createSession',
+                    { identifier: credentials.identifier, password: credentials.password }, options);
+                if (typeof data.did !== 'string' || !data.did.startsWith('did:')) throw new Error('Bluesky returned no account.');
+                identity = typeof data.handle === 'string' && data.handle ? `@${data.handle}` : data.did; break;
             }
         }
         if (typeof identity !== 'string' || !identity.trim() || identity.length > 256) throw new Error('Platform returned no usable identity.');
@@ -77,6 +78,7 @@ export const checkAccount: CheckAccount = async (store, account) => {
         // Never return raw request URLs, response bodies, or library errors.
         if (status === 403 && account.platform === 'mastodon') return { ...base, status: 'warn', message: 'The token cannot read its own profile, so its identity was not verified. Posting with write:statuses and write:media may still work.', fix: 'Recreate the Mastodon application token with the profile scope (or read:accounts) in addition to write:statuses and write:media.' };
         if (status === 403) return { ...base, status: 'warn', message: 'The platform denied the identity lookup. Read permissions or API-plan access may be missing; posting may still work.', fix: 'Check the platform token scopes and API access plan.' };
+        if (status === 401 && account.platform === 'bluesky') return { ...base, status: 'fail', message: 'Bluesky refused the handle and app password. The app password may have been deleted or mistyped.', fix: `Create an app password in Bluesky (Settings → Privacy and security → App passwords), then: dotshare-agent accounts add ${account.id} --platform bluesky` };
         return { ...base, status: 'fail', message: status === 401 ? 'The platform rejected authentication. The credential may be invalid or expired.'
             : status === 429 ? 'The platform rate-limited this check. Wait before trying doctor again.'
                 : 'Could not verify this account. Check the OS keyring, credentials, destination and network access.', fix };

@@ -157,3 +157,27 @@ it('checks an Antigravity configuration and its skill', async () => {
     const custom = await runDoctor({ client: 'generic', skillsDir: path.join(directory, 'agents/skills') }, { ...context(), userHome });
     expect(custom.checks.find(check => check.id === 'skill')).toMatchObject({ status: 'warn', fix: expect.stringContaining('--skills-dir') });
 });
+it('warns about a DotSuite connection whose last scheduled post failed, and names the sync command', async () => {
+    store.add({ id: 'personal-bluesky', name: 'Bluesky', platform: 'bluesky', credentials: { identifier: 'me.bsky.social', password: 'private-app-password' } });
+    verify.mockResolvedValue({ id: 'personal-bluesky', platform: 'bluesky', status: 'pass', message: 'ok' });
+    const cloudStatus = jest.fn().mockResolvedValue([
+        { platform: 'bluesky', kind: 'credential', account: '@me.bsky.social', last_result: 'failed', last_error: 'Bluesky: sign-in failed (401)' },
+        { platform: 'mastodon', kind: 'credential', last_result: 'published' },
+    ]);
+    const result = await runDoctor({ config: file, checkAccounts: true }, { ...context(), cloudStatus });
+    const check = result.checks.find(c => c.id === 'cloud-bluesky');
+    expect(check).toMatchObject({ status: 'warn', fix: 'Update the credential if needed, then run: dotshare-agent cloud sync personal-bluesky' });
+    expect(check?.message).toContain('@me.bsky.social');
+    expect(result.checks.some(c => c.id === 'cloud-mastodon')).toBe(false);
+    expect(JSON.stringify(result)).not.toContain('private-app-password');
+});
+it('reads DotSuite only with --check-accounts, and skips it when not signed in', async () => {
+    add();
+    const cloudStatus = jest.fn().mockResolvedValue(null);
+    await runDoctor({ config: file }, { ...context(), cloudStatus });
+    expect(cloudStatus).not.toHaveBeenCalled();
+    verify.mockResolvedValue({ id: 'personal', platform: 'x', status: 'pass', message: 'ok' });
+    const result = await runDoctor({ config: file, checkAccounts: true }, { ...context(), cloudStatus });
+    expect(cloudStatus).toHaveBeenCalledTimes(1);
+    expect(result.checks.some(c => c.id.startsWith('cloud'))).toBe(false);
+});

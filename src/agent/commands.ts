@@ -36,6 +36,15 @@ async function readInput(file: string, secret = false): Promise<string> {
     }
     return input;
 }
+/** Asks a yes/no question on the terminal. Without a terminal, --yes is required. */
+async function confirmed(prompt: string, yes: boolean | undefined): Promise<boolean> {
+    if (yes) return true;
+    if (!process.stdin.isTTY) throw new Error('This needs your confirmation in a terminal, or --yes.');
+    const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
+    const answer = await new Promise<string>(resolve => rl.question(`${prompt} [y/N] `, resolve));
+    rl.close();
+    return /^y(es)?$/i.test(answer.trim());
+}
 async function hiddenQuestion(prompt: string): Promise<string> {
     if (!process.stdin.isTTY) throw new Error('Interactive login requires a terminal. Use --input - for piped JSON.');
     process.stderr.write(prompt);
@@ -238,6 +247,29 @@ export function setupAgentCommands(program: Command): void {
         new AccountStore().setCloudToken(token); output({ success: true });
     }));
     cloud.command('connections').action(command(async () => { output({ platforms: await new AgentCloud(new AccountStore()).connections() }); }));
+    cloud.command('status').description('Show each DotSuite connection: account, where it came from, last check and last result')
+        .action(command(async () => { output({ connections: await new AgentCloud(new AccountStore()).connectionStatus() }); }));
+    cloud.command('sync <accountId>').description('Send a local account\'s credential to DotSuite for cloud scheduling, after DotSuite checks it with the platform')
+        .option('--replace-account', 'Allow a credential for a different account than the one DotSuite has')
+        .option('--yes', 'Don\'t ask for confirmation')
+        .action(command(async (accountId: string, options: { replaceAccount?: boolean; yes?: boolean }) => {
+            const store = new AccountStore();
+            const account = store.get(accountIdSchema.parse(accountId));
+            const prompt = `Send the ${account.platform} credential of "${account.id}" to DotSuite? DotSuite signs in with it to check it, then stores it encrypted for scheduled posts.`;
+            if (!await confirmed(prompt, options.yes)) { output({ success: false, message: 'Nothing was sent.' }); process.exitCode = 1; return; }
+            const result = await new AgentCloud(store).syncCredential(account.id, { replaceAccount: options.replaceAccount });
+            output({ success: true, ...result, message: result.changed ? `DotSuite checked and saved it: ${result.platform} as ${result.account.name}.` : `DotSuite already has this credential for ${result.account.name}; nothing changed.` });
+        }));
+    cloud.command('remove <platform>').description('Delete DotSuite\'s stored credential for a platform')
+        .option('--yes', 'Don\'t ask for confirmation')
+        .action(command(async (platformName: string, options: { yes?: boolean }) => {
+            const platform = platformSchema.parse(platformName);
+            if (!await confirmed(`Delete DotSuite's ${platform} credential? Scheduled ${platform} posts will fail until you connect it again.`, options.yes)) {
+                output({ success: false, message: 'Nothing was deleted.' }); process.exitCode = 1; return;
+            }
+            await new AgentCloud(new AccountStore()).removeCredential(platform);
+            output({ success: true, message: `DotSuite's ${platform} credential was deleted.` });
+        }));
     cloud.command('schedule').requiredOption('--input <file>', 'Schedule JSON file or - for stdin').action(command(async (options: { input: string }) => {
         const result = await new AgentCloud(new AccountStore()).schedule(parseInput(await readInput(options.input)));
         output(result); if (result.operation.status !== 'completed') process.exitCode = 1;

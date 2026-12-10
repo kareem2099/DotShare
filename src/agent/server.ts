@@ -23,8 +23,8 @@ DotShare publishes user-authorized content to named accounts.
 4. On timeout, reconnect and reuse the SAME requestId or call get_operation. Never issue a new ID to bypass a running/uncertain/needs_review result. Inspect destination accounts first. Results preserve receipts for already published thread parts.
    Failed (operation status failed, account status not_sent) means nothing was sent, or only the first parts of a thread: no network, the platform refused, or an upload failed before posting. Each result's error says why. With the user's go-ahead, publish again with the SAME requestId: it retries only what wasn't sent and continues a thread from where it stopped. A Failed draft that posted nothing anywhere can also be edited; then preview again and use a new requestId. NeedsReview is different: it may have been posted, so never retry it.
 5. A requestId is retained on disk without automatic expiry. Repeating an identical action intentionally needs a new user-authorized requestId.
-6. Local accounts and DotSuite cloud connections are separate. Scheduling uses the accounts connected in the DotSuite dashboard, selected by platform, and never uploads local credentials. Prefer schedule_draft for a previewed draft: one post per platform with its own text, local images uploaded to DotSuite. schedule_post sends one text to several platforms with public HTTPS image URLs. Cloud posts can't be threads or carry a LinkedIn first comment.
-7. Use timezone-qualified future timestamps for scheduling. list_scheduled_posts returns IDs for cancel_scheduled_post.
+6. Local accounts and DotSuite cloud connections are separate. Scheduling uses the accounts connected to DotSuite, selected by platform. No tool uploads local credentials; the user does that in their own terminal with dotshare-agent cloud sync <account>, or from the VS Code extension. Prefer schedule_draft for a previewed draft: one post per platform with its own text, local images uploaded to DotSuite. schedule_post sends one text to several platforms with public HTTPS image URLs. Cloud posts can't be threads or carry a LinkedIn first comment.
+7. Use timezone-qualified future timestamps for scheduling. list_scheduled_posts returns IDs for cancel_scheduled_post, and recent failed posts with their reason. Before scheduling, check list_cloud_connections: a connection whose last post failed needs the user to update and sync it (VS Code scheduling view or dotshare-agent cloud sync <account> in their terminal); never sync credentials yourself.
 Media: local files inside configured DOTSHARE_MEDIA_ROOTS (relative paths are looked up inside those roots). Images PNG/JPEG everywhere, WebP on Bluesky/Mastodon/Discord. MP4/MOV videos on X, LinkedIn, Mastodon, Telegram and Discord (WebM on Mastodon/Discord); GIFs on X, Mastodon, Telegram and Discord. Bluesky takes images only. On X and Mastodon a video or GIF must be the post's only media. preview_post reports each platform's size limit. Dev.to requires article metadata and public HTTPS image URLs.
 Bluesky: links, #hashtags and @handle.domain mentions become clickable; a mention whose handle doesn't resolve stays plain text.
 Stats: get_post_stats reads current engagement for a published requestId or draftId (read-only).
@@ -145,17 +145,20 @@ export function createAgentServer(publisher = new AgentPublisher(), cloud = new 
         inputSchema: z.object({ limit: z.number().int().min(1).max(100).default(20) }).strict(), outputSchema, annotations: readOnly,
     }, async ({ limit }) => guarded(() => ({ operations: publisher.journal.list(limit) })));
     server.registerTool('list_cloud_connections', {
-        title: 'List DotSuite cloud connections', description: 'List platforms connected in the DotSuite dashboard. These cloud accounts are separate from local account IDs. Requires the user to run dotshare cloud login.',
+        title: 'List DotSuite cloud connections', description: 'List the platforms connected to DotSuite for cloud scheduling, with each one\'s account, where its credential came from, when DotSuite last checked it and the result of its last scheduled post. These cloud accounts are separate from local account IDs. When a connection\'s last result failed, tell the user how to update it: save the account in the VS Code extension and open scheduling, or run dotshare-agent cloud sync <account> in their own terminal (X and LinkedIn: Connect on dotsuite.dev). Never sync credentials for them. Requires dotshare-agent cloud login.',
         inputSchema: z.object({}).strict(), outputSchema, annotations: { ...readOnly, openWorldHint: true },
-    }, async () => guarded(async () => ({ platforms: await cloud.connections() })));
+    }, async () => guarded(async () => {
+        const connections = await cloud.connectionStatus();
+        return { platforms: connections.map(c => c.platform), connections };
+    }));
     server.registerTool('schedule_post', {
         title: 'Schedule a cloud post', description: 'Schedule only when the user explicitly requests it. Uses existing DotSuite dashboard connections, not local account IDs. Accepts a single post and public HTTPS image URLs. No cloud credential sync, threads, or local file uploads. Preserve requestId on retries.',
         inputSchema: scheduleSchema, outputSchema, annotations: write,
     }, async input => guarded(() => cloud.schedule(input), data => (data as Awaited<ReturnType<AgentCloud['schedule']>>).operation.status === 'completed'));
     server.registerTool('list_scheduled_posts', {
-        title: 'List scheduled cloud posts', description: 'Read pending DotSuite cloud posts and their IDs.',
+        title: 'List scheduled cloud posts', description: 'Read pending DotSuite cloud posts and their IDs, and the most recent failed ones with the reason (last_error) and what to do (advice). Tell the user about failed posts.',
         inputSchema: z.object({}).strict(), outputSchema, annotations: { ...readOnly, openWorldHint: true },
-    }, async () => guarded(async () => ({ posts: await cloud.list() })));
+    }, async () => guarded(async () => ({ posts: await cloud.list(), failed: await cloud.failed().catch(() => []) })));
     server.registerTool('cancel_scheduled_post', {
         title: 'Cancel a scheduled post', description: 'Cancel a cloud scheduled post only when the user requests cancellation. Specify the ID returned by list_scheduled_posts and a stable requestId.',
         inputSchema: z.object({ requestId: requestIdSchema, postId: z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/) }).strict(), outputSchema,

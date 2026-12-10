@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { AccountStore, defaultAgentHome } from './accounts';
+import { AccountStore, Account, defaultAgentHome } from './accounts';
+import { AgentCloud, CloudConnection, SYNCABLE } from './cloud';
 import { loadKeyringBinding } from '../cli/credential-store';
 import { checkAccount, CheckAccount, AccountCheck } from './account-check';
 import { ProbeMcp, probeMcp } from './mcp-probe';
@@ -12,6 +13,8 @@ export interface DoctorOptions { client?: SetupClient; config?: string; checkAcc
 export interface DoctorContext {
     installation?: Installation; accounts?: AccountStore; environment?: Record<string, string | undefined>; userHome?: string;
     probe?: ProbeMcp; checkAccount?: CheckAccount; keyringBinding?: () => unknown;
+    /** DotSuite connection status; null when the user hasn't signed in to DotSuite. */
+    cloudStatus?: (store: AccountStore) => Promise<CloudConnection[] | null>;
 }
 export interface DoctorResult {
     success: boolean; mcpReady: boolean | null; client: SetupClient; checks: Diagnostic[];
@@ -125,13 +128,41 @@ export async function runDoctor(options: DoctorOptions = {}, context: DoctorCont
     if (accountChecksPerformed) {
         for (const account of localAccounts) accounts.push(await (context.checkAccount || checkAccount)(store, account));
     } else if (localAccounts.length) add('account-access', 'warn', 'Credentials and platform identities have not been checked.', 'Run doctor --check-accounts (reads the keyring and contacts platform identity endpoints; never publishes).');
+    if (options.checkAccounts && !options.account) await checkCloud(store, localAccounts, context.cloudStatus || defaultCloudStatus, add);
     return {
         success: !checks.some(check => check.status === 'fail') && !accounts.some(account => account.status === 'fail'),
         mcpReady: options.skipMcp ? null : handshake && configReady,
         client, checks, accounts, accountChecksPerformed,
-        notes: ['Doctor never publishes, uploads, schedules, syncs credentials or changes client settings. With --check-accounts, an X sign-in about to expire is refreshed.',
+        notes: ['Doctor never publishes, uploads, schedules, syncs credentials or changes client settings. With --check-accounts, an X sign-in about to expire is refreshed and DotSuite\'s connections are read.',
             'Passing identity checks does not prove posting permissions, encrypted-at-rest storage, or that the running MCP client has reloaded its configuration.'],
     };
+}
+
+async function defaultCloudStatus(store: AccountStore): Promise<CloudConnection[] | null> {
+    try { store.cloudToken(); } catch { return null; }
+    return new AgentCloud(store).connectionStatus();
+}
+
+/** Reads DotSuite's connections and warns about any whose last scheduled post failed. */
+async function checkCloud(store: AccountStore, localAccounts: Account[], status: (store: AccountStore) => Promise<CloudConnection[] | null>,
+    add: (id: string, status: Diagnostic['status'], message: string, fix?: string) => void): Promise<void> {
+    let connections: CloudConnection[] | null;
+    try { connections = await status(store); }
+    catch { add('cloud', 'warn', 'Could not read DotSuite connections.', 'Check the network, or sign in again: dotshare-agent cloud login'); return; }
+    if (!connections) return;
+    if (!connections.length) { add('cloud', 'pass', 'Signed in to DotSuite; no platforms connected for scheduling.'); return; }
+    const failing = connections.filter(c => c.last_result === 'failed');
+    if (!failing.length) {
+        add('cloud', 'pass', `${connections.length} DotSuite connection${connections.length === 1 ? '' : 's'}; none failed on its last scheduled post.`);
+        return;
+    }
+    for (const c of failing) {
+        const local = localAccounts.find(a => a.platform === c.platform && (SYNCABLE as readonly string[]).includes(a.platform));
+        const fix = c.platform === 'x' || (c.platform === 'linkedin' && c.kind === 'oauth') ? 'Reconnect it with Connect on dotsuite.dev.'
+            : local ? `Update the credential if needed, then run: dotshare-agent cloud sync ${local.id}`
+                : `Save the ${c.platform} account in DotShare (VS Code or dotshare-agent accounts add), then sync it with dotshare-agent cloud sync <account>.`;
+        add(`cloud-${c.platform}`, 'warn', `DotSuite's ${c.platform}${c.account ? ` (${c.account})` : ''} failed on its last scheduled post${c.last_error ? `: ${c.last_error}` : '.'}`, fix);
+    }
 }
 
 export function formatDoctor(report: DoctorResult): string {

@@ -11,7 +11,7 @@ import { PostData, SocialPlatform } from '../types';
 
 import { Logger } from '../utils/Logger';
 import { PLATFORM_CONFIGS } from '../platforms/platform-config';
-import { MASTODON_CONSENT_KEY, SchedulerClient } from '../services/SchedulerClient';
+import { CredentialSyncResult, MASTODON_CONSENT_KEY, SchedulerClient } from '../services/SchedulerClient';
 import { DotShareAuth } from '../services/DotShareAuth';
 import { AI_PROVIDERS } from '../security/credentials';
 import { rememberSecret, redactSensitiveText } from '../security/redaction';
@@ -42,6 +42,7 @@ import { validateDevTo } from '../utils/blog-validator';
 import { DraftsService } from '../services/DraftsService';
 import { fetchDevToArticles, updateDevToArticle } from '../platforms/devto';
 import { Draft, BlogPost } from '../types';
+import { withLocalOffset } from '../utils/local-time';
 
 interface Message {
     command: string;
@@ -697,7 +698,7 @@ export class PostHandler {
                         'to the DotSuite server.\n\n' +
                         'The server receives your keys to run scheduled posts. Local SecretStorage does not protect server-side copies.\n' +
                         '🗑️ You can revoke access at any time from the DotSuite Dashboard.\n' +
-                        'Sync applies to Telegram, Dev.to, Bluesky, Mastodon, LinkedIn and X.\n\n' +
+                        'Sync applies to Telegram, Dev.to, Bluesky, Mastodon and LinkedIn. DotSuite signs in with each key to check it before keeping it. X connects with Connect on dotsuite.dev.\n\n' +
                         'By clicking "I Agree", you consent to this secure key sync.',
                 },
                 'I Agree',
@@ -736,19 +737,59 @@ export class PostHandler {
         }
         // ─────────────────────────────────────────────────────────────────────
 
-        // Sync local credentials to backend first (fire and forget to not block UI immediately)
-        // We await it here so the subsequent getConnections includes them if newly added.
+        // Send changed credentials to DotSuite and say what happened to each, then
+        // light up the platforms DotSuite has.
+        let platforms = await SchedulerClient.getConnections(this.context);
         try {
-            const platformsToSync = ['telegram', 'devto', 'bluesky', 'mastodon', 'linkedin', 'x'] as SocialPlatform[];
-            await SchedulerClient.syncLocalCredentials(this.context, platformsToSync);
+            const platformsToSync = ['telegram', 'devto', 'bluesky', 'mastodon', 'linkedin'] as SocialPlatform[];
+            const results = await SchedulerClient.syncLocalCredentials(this.context, platformsToSync, { connected: platforms });
+            if (results.length) {
+                await this.reportSync(results);
+                platforms = await SchedulerClient.getConnections(this.context);
+            }
         } catch (err) {
             Logger.warn('[PostHandler] Failed to sync local credentials', err);
         }
-
-        // Fail-silent: if the user hasn't logged in yet, we get [] and the
-        // webview will disable cloud-schedule buttons for all platforms.
-        const platforms = await SchedulerClient.getConnections(this.context);
         this.view.webview.postMessage({ command: 'SET_CONNECTIONS', platforms });
+        void this.reportFailedPosts();
+    }
+
+    /** One message per platform result; a credential for another account can replace it on request. */
+    private async reportSync(results: CredentialSyncResult[]): Promise<void> {
+        const name = (p: string) => PLATFORM_CONFIGS[p as SocialPlatform]?.name ?? p;
+        const synced = results.filter(r => r.status === 'synced');
+        if (synced.length) {
+            void vscode.window.showInformationMessage(`DotSuite checked and saved: ${synced.map(r => `${name(r.platform)}${r.account ? ` (${r.account})` : ''}`).join(', ')}.`);
+        }
+        for (const r of results.filter(r => r.status === 'refused' || r.status === 'failed')) {
+            void vscode.window.showWarningMessage(`${name(r.platform)} wasn't saved to DotSuite: ${r.message ?? 'unknown error'}${r.status === 'refused' ? ' Update the key in DotShare and open scheduling again.' : ''}`);
+        }
+        // Asked without waiting, so the scheduling view isn't held up by an open prompt.
+        for (const r of results.filter(r => r.status === 'other_account')) {
+            void vscode.window.showWarningMessage(r.message ?? `This ${name(r.platform)} key is for another account.`, 'Replace', 'Keep the current one').then(async choice => {
+                if (choice !== 'Replace') return;
+                const [again] = await SchedulerClient.syncLocalCredentials(this.context, [r.platform], { replaceAccount: [r.platform] });
+                if (again) await this.reportSync([again]);
+            });
+        }
+    }
+
+    /** Tell the user once about each scheduled post that failed. */
+    private async reportFailedPosts(): Promise<void> {
+        const seenKey = 'dotshare.failedPostsSeen';
+        const seen = new Set(this.context.globalState.get<string[]>(seenKey, []));
+        // Only recent ones: an upgrade shouldn't bring up failures from long ago.
+        const since = Date.now() - 7 * 24 * 60 * 60 * 1000;
+        const fresh = (await SchedulerClient.getFailedPosts(this.context))
+            .filter(p => !seen.has(p.id) && (!p.scheduled_at || Date.parse(p.scheduled_at) >= since));
+        if (!fresh.length) return;
+        await this.context.globalState.update(seenKey, [...seen, ...fresh.map(p => p.id)].slice(-200));
+        for (const post of fresh.slice(0, 3)) {
+            const where = (post.platforms ?? []).map(p => PLATFORM_CONFIGS[p as SocialPlatform]?.name ?? p).join(', ') || 'a platform';
+            const why = post.last_error ? ` ${redactSensitiveText(post.last_error).slice(0, 300)}` : '';
+            void vscode.window.showWarningMessage(`A scheduled post to ${where} failed.${why}${post.advice ? ` ${post.advice}` : ''}`);
+        }
+        if (fresh.length > 3) void vscode.window.showWarningMessage(`${fresh.length - 3} more scheduled posts failed. See them on dotsuite.dev.`);
     }
 
     private async handleCancelScheduledPost(message: Message): Promise<void> {
@@ -808,12 +849,11 @@ export class PostHandler {
         }
         // ─────────────────────────────────────────────────────────────────────
 
-        // Expected format for the backend (ISO 8601 string)
+        // ISO-8601 with this machine's offset, so DotSuite can show the time back in
+        // the user's own time (e.g. in the email about a failed post).
         let scheduledTimeLocal = msg.scheduledTime;
         if (scheduledTimeLocal.length === 16) {
-            // Convert "YYYY-MM-DDTHH:mm" to ISO string if needed, 
-            // but JS Date handles it locally. We'll send ISO string to Rust.
-            scheduledTimeLocal = new Date(scheduledTimeLocal + ':00').toISOString();
+            scheduledTimeLocal = withLocalOffset(scheduledTimeLocal);
         }
 
         const postData = { text: msg.postText.trim(), media: msg.mediaFilePaths || [] };
