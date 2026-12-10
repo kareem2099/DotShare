@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import * as os from 'os';
 import { AccountStore, Account, defaultAgentHome } from './accounts';
 import { AgentCloud, CloudConnection, SYNCABLE } from './cloud';
 import { loadKeyringBinding } from '../cli/credential-store';
@@ -21,8 +22,22 @@ export interface DoctorResult {
     accounts: AccountCheck[]; accountChecksPerformed: boolean; notes: string[];
 }
 
+/**
+ * Without --client, checks the agent DotShare was set up for: Codex when it has a config,
+ * otherwise the first of Claude Code, Cursor and Antigravity whose config has a dotshare entry.
+ */
+export function detectClient(environment: Record<string, string | undefined>, home: string): SetupClient {
+    if (fs.existsSync(configPath(undefined, environment))) return 'codex';
+    const candidates: [SetupClient, string][] = [['claude', path.join(home, '.claude.json')], ['cursor', path.join(home, '.cursor', 'mcp.json')], ['antigravity', path.join(home, '.gemini', 'config', 'mcp_config.json')]];
+    for (const [client, file] of candidates) {
+        try { if (fs.existsSync(file) && fs.statSync(file).size <= 16 * 1024 * 1024 && object(object(JSON.parse(fs.readFileSync(file, 'utf8')))?.mcpServers)?.dotshare) return client; }
+        catch { /* An unreadable file is reported by the client's own check. */ }
+    }
+    return 'codex';
+}
+
 export async function runDoctor(options: DoctorOptions = {}, context: DoctorContext = {}): Promise<DoctorResult> {
-    const client = options.client || 'codex';
+    const client = options.client || (options.config ? 'codex' : detectClient(context.environment || process.env, context.userHome || os.homedir()));
     if (!SETUP_CLIENTS.includes(client)) throw new Error(`client must be one of: ${SETUP_CLIENTS.join(', ')}.`);
     if ((client === 'generic' || client === 'claude') && options.config) throw new Error('--config is only used with --client codex, cursor or antigravity.');
     const current = context.installation || installation();

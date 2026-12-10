@@ -167,7 +167,7 @@ export function setupAgentCommands(program: Command): void {
             process.stdout.write(`\nNext steps:\n${result.nextSteps.map(step => `- ${step}`).join('\n')}\n`);
         }));
     program.command('doctor').description('Diagnose local setup and MCP connectivity without publishing')
-        .option('--client <client>', 'codex, claude, cursor, antigravity or generic', 'codex')
+        .option('--client <client>', 'codex, claude, cursor, antigravity or generic (default: the agent DotShare is set up for, else codex)')
         .option('--config <path>', 'Custom config path (Codex config.toml, Cursor mcp.json or Antigravity mcp_config.json)')
         .option('--skills-dir <path>', 'Check the agent skill in this skills directory')
         .option('--check-accounts', 'Read credentials and check platform identities; never publishes')

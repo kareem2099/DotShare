@@ -19,9 +19,12 @@ For development, run `npm run compile`, register the local launcher with
 `node bin/dotshare-agent.js setup`, and press F5 in this repository.
 
 DotSuite sign-in is not required for this local library. The UI launches the same
-local MCP server configured in `CODEX_HOME/config.toml` or `~/.codex/config.toml`,
-using its absolute Node/launcher paths, working directory, home, media allowlist
-and forwarded desktop session. A different config file can be selected with the
+local MCP server your agent uses, found where `dotshare-agent setup` wrote it:
+Codex (`CODEX_HOME/config.toml` or `~/.codex/config.toml`), then Claude Code
+(`~/.claude.json`), Cursor (`~/.cursor/mcp.json`) and Antigravity
+(`~/.gemini/config/mcp_config.json`). The first one with a `dotshare` entry is used,
+with its absolute Node/launcher paths, working directory, home, media allowlist
+and forwarded desktop session. A different config file, TOML or JSON, can be selected with the
 machine setting **DotShare › Library: Client Config Path**. This supports the local
 stdio configuration written by `setup`, not a remote MCP URL or arbitrary shell
 launcher. The matching CLI/source installation must remain available separately;
