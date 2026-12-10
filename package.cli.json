@@ -2,7 +2,7 @@
   "name": "dotshare-cli",
   "displayName": "DotShare CLI",
   "description": "Publish posts, images and threads to seven platforms from AI agents, MCP clients or the CLI.",
-  "version": "3.2.4",
+  "version": "3.2.5",
   "mcpName": "io.github.kareem2099/dotshare",
   "bin": {
     "dotshare": "./bin/dotshare-cli.js",

@@ -101,12 +101,13 @@
   "disconnect": "Отключить",
   "activeAccount": "Активный аккаунт:",
   "noSavedAccounts": "Нет сохраненных аккаунтов",
-  "savedApiSets": "Ваши сохраненные API наборы",
+  "savedApiSets": "Сохранённые наборы ключей",
   "addNewBtn": "➕ Добавить новый",
-  "noSavedApisYet": "Нет сохраненных конфигураций API.",
+  "noSavedApisYet": "Сохранённых наборов ключей пока нет.",
   "accessTokenSecret": "Секрет доступа",
   "webhookUrl": "URL-адрес Webhook",
   "appPassword": "Пароль Приложения",
   "usernameHandle": "Имя пользователя / Хэндл",
-  "instanceUrl": "URL-адрес сервера"
+  "instanceUrl": "URL-адрес сервера",
+  "savedApisIntro": "Сохраните текущие ключи этой платформы под именем, затем переключайтесь между аккаунтами кнопкой Load."
 }

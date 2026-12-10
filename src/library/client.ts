@@ -18,14 +18,40 @@ function seconds(value: unknown, fallback: number): number {
     if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 3600) throw new Error('Invalid DotShare MCP timeout.');
     return value * 1000;
 }
-export function readLibraryLaunch(file?: string, environment: NodeJS.ProcessEnv = process.env): Launch {
-    const config = path.resolve(file || path.join(environment.CODEX_HOME || path.join(os.homedir(), '.codex'), 'config.toml'));
+/** Desktop-session variables the OS keyring needs; Codex lists them in env_vars, JSON clients pass their whole environment. */
+const SESSION_VARIABLES = ['DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'DISPLAY', 'WAYLAND_DISPLAY'];
+interface ConfigSource { file: string; json: boolean; }
+/** Where `dotshare-agent setup` writes each client's entry, in the order the library looks. */
+export function libraryConfigSources(file?: string, environment: NodeJS.ProcessEnv = process.env, home = os.homedir()): ConfigSource[] {
+    if (file) return [{ file: path.resolve(file), json: /\.json$/i.test(file) }];
+    return [
+        { file: path.resolve(environment.CODEX_HOME || path.join(home, '.codex'), 'config.toml'), json: false },
+        { file: path.join(home, '.claude.json'), json: true },
+        { file: path.join(home, '.cursor', 'mcp.json'), json: true },
+        { file: path.join(home, '.gemini', 'config', 'mcp_config.json'), json: true },
+    ];
+}
+function readEntry(source: ConfigSource): Record<string, unknown> | undefined {
+    // ~/.claude.json also holds Claude Code's own state, so JSON files may be larger than a TOML config.
+    if (fs.statSync(source.file).size > (source.json ? 16 : 1) * 1024 * 1024) throw new Error();
+    const text = fs.readFileSync(source.file, 'utf8');
+    const document = source.json ? object(JSON.parse(text)) : parse(text, { unsafeKeyBehaviour: 'throw' });
+    if (!document) throw new Error();
+    return object(object(source.json ? document.mcpServers : document.mcp_servers)?.dotshare);
+}
+export function readLibraryLaunch(file?: string, environment: NodeJS.ProcessEnv = process.env, userHome = os.homedir()): Launch {
+    let config = '';
+    let json = false;
     let entry: Record<string, unknown> | undefined;
-    try {
-        if (fs.statSync(config).size > 1024 * 1024) throw new Error();
-        entry = object(object(parse(fs.readFileSync(config, 'utf8'), { unsafeKeyBehaviour: 'throw' }).mcp_servers)?.dotshare);
-    } catch { throw new Error('Cannot read the DotShare MCP configuration. Run dotshare-agent setup, or choose its config file in DotShare Library settings.'); }
-    if (!entry) throw new Error('DotShare is not configured. Run dotshare-agent setup, then reconnect the library.');
+    let unreadable = false;
+    for (const source of libraryConfigSources(file, environment, userHome)) {
+        if (!file && !fs.existsSync(source.file)) continue;
+        try { entry = readEntry(source); } catch { unreadable = true; continue; }
+        if (entry || file) { config = source.file; json = source.json; break; }
+    }
+    if (!entry && unreadable) throw new Error('Cannot read the DotShare MCP configuration. Run dotshare-agent setup, or choose its config file in DotShare Library settings.');
+    if (!entry) throw new Error(file ? 'DotShare is not configured in this file. Run dotshare-agent setup, then reconnect the library.'
+        : 'DotShare is not set up in Codex, Claude Code, Cursor or Antigravity. Run dotshare-agent setup --client <your agent>, then reconnect the library.');
     if (entry.enabled === false || entry.disabled === true) throw new Error('DotShare is disabled in the MCP configuration.');
     if (entry.url || typeof entry.command !== 'string' || !path.isAbsolute(entry.command)
         || !Array.isArray(entry.args) || entry.args.length !== 1 || typeof entry.args[0] !== 'string'
@@ -35,6 +61,7 @@ export function readLibraryLaunch(file?: string, environment: NodeJS.ProcessEnv 
     const cwd = typeof entry.cwd === 'string' ? entry.cwd : path.dirname(path.dirname(entry.args[0]));
     if (!path.isAbsolute(cwd) || !fs.existsSync(entry.command) || !fs.existsSync(entry.args[0]) || !fs.statSync(cwd).isDirectory()) throw new Error('The configured DotShare installation is missing. Run setup from the current installation.');
     const env = { ...getDefaultEnvironment() };
+    if (json) for (const name of SESSION_VARIABLES) if (environment[name] !== undefined) env[name] = environment[name]!;
     if (entry.env_vars !== undefined) {
         if (!Array.isArray(entry.env_vars)) throw new Error('Invalid env_vars in the DotShare MCP configuration.');
         for (const item of entry.env_vars) {
@@ -77,7 +104,7 @@ export class LibraryClient {
     }
     private async start(): Promise<LibraryConnection> {
         const launch = readLibraryLaunch(this.configFile);
-        const client = new Client({ name: 'dotshare-vscode-library', version: '3.8.4' });
+        const client = new Client({ name: 'dotshare-vscode-library', version: '3.8.5' });
         const transport = new StdioClientTransport({ ...launch, stderr: 'pipe', maxBufferSize: 16 * 1024 * 1024 });
         // Never forward subprocess diagnostics or configuration/credential values to the webview.
         transport.stderr?.on('data', () => undefined);

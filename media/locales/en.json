@@ -101,12 +101,13 @@
   "disconnect": "Disconnect",
   "activeAccount": "Active Account:",
   "noSavedAccounts": "No saved accounts",
-  "savedApiSets": "Your Saved API Sets",
+  "savedApiSets": "Saved key sets",
   "addNewBtn": "➕ Add New",
-  "noSavedApisYet": "No saved API configurations yet.",
+  "noSavedApisYet": "No saved key sets yet.",
   "accessTokenSecret": "Access Secret",
   "webhookUrl": "Webhook URL",
   "appPassword": "App Password",
   "usernameHandle": "Username / Handle",
-  "instanceUrl": "Instance URL"
+  "instanceUrl": "Instance URL",
+  "savedApisIntro": "Save the keys this platform uses now under a name, then switch between accounts with Load."
 }

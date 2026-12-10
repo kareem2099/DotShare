@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { runDoctor, formatDoctor } from '../doctor';
+import { runDoctor, formatDoctor, detectClient } from '../doctor';
 import { runSetup, Installation } from '../setup';
 import { AccountStore } from '../accounts';
 
@@ -180,4 +180,17 @@ it('reads DotSuite only with --check-accounts, and skips it when not signed in',
     const result = await runDoctor({ config: file, checkAccounts: true }, { ...context(), cloudStatus });
     expect(cloudStatus).toHaveBeenCalledTimes(1);
     expect(result.checks.some(c => c.id.startsWith('cloud'))).toBe(false);
+});
+describe('detectClient', () => {
+    let userHome: string;
+    beforeEach(() => { userHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dotshare-detect-')); });
+    afterEach(() => fs.rmSync(userHome, { recursive: true, force: true }));
+    it('checks the agent DotShare was set up for instead of a Codex config that does not exist', () => {
+        const codexHome = path.join(userHome, 'codex');
+        expect(detectClient({ CODEX_HOME: codexHome }, userHome)).toBe('codex');
+        fs.writeFileSync(path.join(userHome, '.claude.json'), JSON.stringify({ mcpServers: { dotshare: { command: 'node' } } }));
+        expect(detectClient({ CODEX_HOME: codexHome }, userHome)).toBe('claude');
+        fs.mkdirSync(codexHome); fs.writeFileSync(path.join(codexHome, 'config.toml'), '');
+        expect(detectClient({ CODEX_HOME: codexHome }, userHome)).toBe('codex');
+    });
 });

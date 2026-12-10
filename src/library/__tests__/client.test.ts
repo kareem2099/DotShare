@@ -96,3 +96,40 @@ it('watches newly created draft/template stores and closes the connection on dis
     finally { if (timer) clearTimeout(timer); }
     await client!.dispose(); await expect(client!.connect()).rejects.toThrow('closed'); expect(mockClose).toHaveBeenCalled();
 });
+describe('finding the configuration without a chosen file', () => {
+    let userHome: string;
+    const entry = (extra: Record<string, unknown> = {}) => ({ command: process.execPath, args: [server], env: { DOTSHARE_HOME: home }, ...extra });
+    const writeJson = (file: string, value: unknown) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
+    beforeEach(() => { userHome = path.join(directory, 'user'); fs.mkdirSync(userHome); });
+    it('uses the Claude Code entry and forwards the desktop session the keyring needs', () => {
+        writeJson(path.join(userHome, '.claude.json'), { projects: { '/x': {} }, mcpServers: { other: { command: 'x' }, dotshare: entry() } });
+        const launch = readLibraryLaunch(undefined, { DBUS_SESSION_BUS_ADDRESS: 'session-bus', UNFORWARDED_SECRET: 'never-forward' }, userHome);
+        expect(launch).toMatchObject({ command: process.execPath, args: [server], cwd: directory, home, config: path.join(userHome, '.claude.json') });
+        expect(launch.env).toEqual({ PATH: '/usr/bin', DOTSHARE_HOME: home, DBUS_SESSION_BUS_ADDRESS: 'session-bus' });
+    });
+    it.each([['.cursor', 'mcp.json'], ['.gemini/config', 'mcp_config.json']])('uses the %s entry', (folder, name) => {
+        writeJson(path.join(userHome, folder, name), { mcpServers: { dotshare: entry() } });
+        expect(readLibraryLaunch(undefined, {}, userHome).config).toBe(path.join(userHome, folder, name));
+    });
+    it('prefers Codex, and skips a config without DotShare or one it cannot read', () => {
+        writeJson(path.join(userHome, '.cursor', 'mcp.json'), { mcpServers: { dotshare: entry() } });
+        writeJson(path.join(userHome, '.claude.json'), { mcpServers: {} });
+        expect(readLibraryLaunch(undefined, { CODEX_HOME: path.join(userHome, 'codex') }, userHome).config).toBe(path.join(userHome, '.cursor', 'mcp.json'));
+        fs.mkdirSync(path.join(userHome, 'codex')); fs.writeFileSync(path.join(userHome, 'codex', 'config.toml'), 'invalid = [');
+        expect(readLibraryLaunch(undefined, { CODEX_HOME: path.join(userHome, 'codex') }, userHome).config).toBe(path.join(userHome, '.cursor', 'mcp.json'));
+        fs.copyFileSync(config, path.join(userHome, 'codex', 'config.toml'));
+        expect(readLibraryLaunch(undefined, { CODEX_HOME: path.join(userHome, 'codex') }, userHome).config).toBe(path.join(userHome, 'codex', 'config.toml'));
+    });
+    it('names the agents it looked in when none has DotShare', () => {
+        expect(() => readLibraryLaunch(undefined, {}, userHome)).toThrow('not set up in Codex, Claude Code, Cursor or Antigravity');
+        fs.writeFileSync(path.join(userHome, '.claude.json'), '{');
+        expect(() => readLibraryLaunch(undefined, {}, userHome)).toThrow('Cannot read');
+    });
+    it('reads a chosen JSON file, and keeps the same launcher checks for it', () => {
+        const file = path.join(directory, 'mcp.json');
+        writeJson(file, { mcpServers: { dotshare: entry() } }); expect(readLibraryLaunch(file, {}).config).toBe(file);
+        writeJson(file, { mcpServers: { dotshare: entry({ disabled: true }) } }); expect(() => readLibraryLaunch(file, {})).toThrow('disabled');
+        writeJson(file, { mcpServers: { dotshare: entry({ command: 'node' }) } }); expect(() => readLibraryLaunch(file, {})).toThrow('absolute');
+        writeJson(file, { mcpServers: {} }); expect(() => readLibraryLaunch(file, {})).toThrow('not configured in this file');
+    });
+});

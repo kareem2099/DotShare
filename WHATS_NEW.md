@@ -2,6 +2,17 @@
 
 ---
 
+## v3.8.5 — Any Agent
+
+*December 10, 2026*
+
+- **The Publishing Library works with Claude Code, Cursor and Antigravity**, not only Codex. It finds DotShare where `dotshare-agent setup` put it.
+- **Long draft titles stay readable** in the Library's list.
+- **Saving a key says so.** The field shows "✓ New key saved", and messages stay in view at the bottom of the sidebar.
+- **Saved key sets are complete and recognizable.** A set asks for every field its platform needs, and shows its name with only the last 4 characters of each key.
+
+---
+
 ## v3.8.4 — Failure Alerts
 
 *December 10, 2026*

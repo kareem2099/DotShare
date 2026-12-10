@@ -8,9 +8,9 @@ to edit/preview it. There is no second copy to synchronize.
 ## Open it
 
 1. Install CLI 3.0.0 and connect a named account using the [agent setup guide](AGENT_INTEGRATION.md#install-and-set-up).
-2. Install DotShare 3.8.4 in VS Code. To install from GitHub, download the
-   [VSIX](https://github.com/kareem2099/DotShare/releases/download/v3.8.4/dotshare-3.8.4.vsix)
-   and run `code --install-extension ./dotshare-3.8.4.vsix`.
+2. Install DotShare 3.8.5 in VS Code. To install from GitHub, download the
+   [VSIX](https://github.com/kareem2099/DotShare/releases/download/v3.8.5/dotshare-3.8.5.vsix)
+   and run `code --install-extension ./dotshare-3.8.5.vsix`.
 3. Run **DotShare: Open Publishing Library** from the Command Palette, or click
    **Open Publishing Library** in the DotShare sidebar. Platform composers also
    have a library navigation button.
@@ -19,9 +19,12 @@ For development, run `npm run compile`, register the local launcher with
 `node bin/dotshare-agent.js setup`, and press F5 in this repository.
 
 DotSuite sign-in is not required for this local library. The UI launches the same
-local MCP server configured in `CODEX_HOME/config.toml` or `~/.codex/config.toml`,
-using its absolute Node/launcher paths, working directory, home, media allowlist
-and forwarded desktop session. A different config file can be selected with the
+local MCP server your agent uses, found where `dotshare-agent setup` wrote it:
+Codex (`CODEX_HOME/config.toml` or `~/.codex/config.toml`), then Claude Code
+(`~/.claude.json`), Cursor (`~/.cursor/mcp.json`) and Antigravity
+(`~/.gemini/config/mcp_config.json`). The first one with a `dotshare` entry is used,
+with its absolute Node/launcher paths, working directory, home, media allowlist
+and forwarded desktop session. A different config file, TOML or JSON, can be selected with the
 machine setting **DotShare › Library: Client Config Path**. This supports the local
 stdio configuration written by `setup`, not a remote MCP URL or arbitrary shell
 launcher. The matching CLI/source installation must remain available separately;

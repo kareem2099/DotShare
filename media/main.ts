@@ -31,13 +31,19 @@ function getEl<T extends HTMLElement>(id: string): T | null {
 }
 
 // ── Status Toast ─────────────────────────────────────────────
+let statusTimer: ReturnType<typeof setTimeout> | undefined;
+/** Fields whose new value was just sent; their badge confirms the save once the extension reports it stored. */
+const justSaved = new Set<string>();
 function showStatus(message: string, type: 'success' | 'error' | 'info' = 'info'): void {
     const el = getEl('statusMessage');
     if (!el) return;
     el.textContent = message;
     el.className = `status-message ${type}`;
+    el.setAttribute('role', type === 'error' ? 'alert' : 'status');
     el.style.display = 'block';
-    setTimeout(() => { el.style.display = 'none'; }, 4000);
+    // A new message gets its own full time on screen instead of the previous one's remainder.
+    if (statusTimer) clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => { el.style.display = 'none'; }, type === 'error' ? 8000 : 4000);
 }
 
 // ── Value Helpers ────────────────────────────────────────────
@@ -64,8 +70,14 @@ function renderCredentialStatus(id: string, saved: boolean): void {
         badge.className = 'credential-saved-status';
         input.before(badge);
     }
-    badge.textContent = saved ? '🔒 Key Saved & Active' : '';
+    const confirmed = saved && justSaved.delete(id);
+    badge.textContent = confirmed ? '✓ New key saved' : saved ? '🔒 Key Saved & Active' : '';
+    badge.classList.toggle('just-saved', confirmed);
     badge.hidden = !saved;
+    if (confirmed) setTimeout(() => {
+        if (!badge || !badge.classList.contains('just-saved')) return;
+        badge.textContent = '🔒 Key Saved & Active'; badge.classList.remove('just-saved');
+    }, 5000);
     let change = document.getElementById(`${id}ReplaceKey`);
     if (!change) {
         change = document.createElement('button');
@@ -225,25 +237,42 @@ function applyTranslations(dict: Record<string, string>): void {
 
 // ── Saved APIs Modal ─────────────────────────────────────────
 let _currentSavedApisPlatform = '';
+const PLATFORM_NAMES: Record<string, string> = {
+    linkedin: 'LinkedIn', telegram: 'Telegram', x: 'X', discord: 'Discord', bluesky: 'Bluesky',
+    mastodon: 'Mastodon', devto: 'Dev.to', gist: 'GitHub Gist',
+};
 
 function openSavedApisModal(platform: string): void {
     _currentSavedApisPlatform = platform;
+    document.getElementById('inlineApiForm')?.remove();
     const platformNameEl = getEl('currentPlatformName');
-    if (platformNameEl) platformNameEl.textContent = `— ${platform.charAt(0).toUpperCase() + platform.slice(1)}`;
+    if (platformNameEl) platformNameEl.textContent = `— ${PLATFORM_NAMES[platform] ?? platform}`;
     send({ command: 'loadSavedApis', platform });
 }
 
-function renderSavedApis(savedApis: Array<{ id: string; name: string; isDefault?: boolean }>): void {
+/** The fields a saved set holds; account fields are shown in full, keys only by their last 4 characters. */
+const SET_FIELDS: Record<string, Array<{ key: string; label: string; secret: boolean }>> = {
+    linkedin: [{ key: 'linkedinToken', label: 'Access token', secret: true }],
+    telegram: [{ key: 'telegramBot', label: 'Bot token', secret: true }, { key: 'telegramChat', label: 'Chat ID', secret: false }],
+    x: [{ key: 'xAccessToken', label: 'Access token', secret: true }, { key: 'xAccessSecret', label: 'Access secret', secret: true }],
+    discord: [{ key: 'discordWebhook', label: 'Webhook URL', secret: true }],
+    bluesky: [{ key: 'blueskyIdentifier', label: 'Handle', secret: false }, { key: 'blueskyPassword', label: 'App password', secret: true }],
+    mastodon: [{ key: 'mastodonInstance', label: 'Instance URL', secret: false }, { key: 'mastodonToken', label: 'Access token', secret: true }],
+    devto: [{ key: 'devtoApiKey', label: 'API key', secret: true }],
+};
+
+function renderSavedApis(savedApis: Array<{ id: string; name: string; isDefault?: boolean; keys?: Array<{ label: string; value: string }> }>): void {
     const listEl = getEl('savedApisList');
     if (!listEl) return;
     if (!savedApis.length) {
-        listEl.innerHTML = '<div class="no-saved-apis"><p>No saved API configurations yet.</p></div>';
+        listEl.innerHTML = '<div class="no-saved-apis"><p>No saved key sets yet.</p></div>';
     } else {
         listEl.innerHTML = savedApis.map(api => `
             <div class="saved-api-item">
                 <div class="saved-api-info">
                     <span class="saved-api-name">${escapeHtml(api.name)}</span>
                     ${api.isDefault ? '<span style="color:var(--success);font-size:10px;">Default</span>' : ''}
+                    ${(api.keys ?? []).map(hint => `<span class="saved-api-key">${escapeHtml(hint.label)} <code>${escapeHtml(hint.value)}</code></span>`).join('')}
                 </div>
                 <div class="saved-api-actions">
                     <button class="btn btn-sm btn-secondary" data-action="loadApi" data-id="${escapeHtml(api.id)}">Load</button>
@@ -379,9 +408,14 @@ function initEventListeners(): void {
                     saver();
                     Object.keys(blurAutoSaves).filter(id => blurAutoSaves[id] === platform).forEach(id => {
                         const field = getEl<HTMLInputElement>(id);
+                        if (field?.value.trim()) justSaved.add(id);
                         if (field) field.value = '';
                     });
                 }
+            });
+            // Enter saves too, so a pasted key doesn't wait for the field to lose focus.
+            input.addEventListener('keydown', event => {
+                if (event.key === 'Enter') { event.preventDefault(); input.blur(); }
             });
         }
     });
@@ -466,14 +500,21 @@ function initEventListeners(): void {
         const body = document.querySelector<HTMLElement>('#savedApisModal .modal-body');
         if (!body) return;
         if (body.querySelector('#inlineApiForm')) return;
+        const fields = SET_FIELDS[_currentSavedApisPlatform] ?? [];
         const form = document.createElement('div');
         form.id = 'inlineApiForm';
         form.style.cssText = 'margin-top:12px;padding-top:12px;border-top:1px solid var(--border-color);';
         form.innerHTML = `
             <div class="input-group">
-                <label>Configuration Name</label>
-                <input type="text" id="apiSetName" placeholder="e.g., Personal, Work…">
+                <label for="apiSetName">Name for this set</label>
+                <input type="text" id="apiSetName" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Personal, Work…">
+                <p class="saved-apis-intro" style="margin:6px 0 0;">Who this set belongs to. Every field below is needed, because Load switches to all of them.</p>
             </div>
+            ${fields.map(field => `
+            <div class="input-group">
+                <label for="set-${field.key}">${field.label}</label>
+                <input type="${field.secret ? 'password' : 'text'}" id="set-${field.key}" data-set-key="${field.key}" autocomplete="off" spellcheck="false" required placeholder="${field.label}">
+            </div>`).join('')}
             <div style="display:flex;gap:8px;margin-top:8px;">
                 <button class="primary-btn" id="saveApiSetBtn" style="font-size:12px;padding:7px 14px;">💾 Save</button>
                 <button class="secondary-btn" id="cancelApiEditBtn" style="font-size:12px;padding:7px 12px;">Cancel</button>
@@ -483,8 +524,18 @@ function initEventListeners(): void {
         form.querySelector('#saveApiSetBtn')?.addEventListener('click', () => {
             const name = (document.getElementById('apiSetName') as HTMLInputElement)?.value?.trim();
             if (!name) { showStatus('Please enter a name', 'error'); return; }
-            send({ command: 'saveApiSet', name, platform: _currentSavedApisPlatform });
-            showStatus('Configuration saved!', 'success');
+            if (name.length >= 20 && !/\s/.test(name) && /[A-Za-z]/.test(name) && /\d/.test(name)) {
+                showStatus('That name looks like a key. Name the set something like Personal or Work; the keys are saved with it.', 'error');
+                return;
+            }
+            // The extension confirms or explains the failure (for example, no saved key to store yet).
+            // Load activates every field of a set, so each one the platform needs is required.
+            const inputs = [...form.querySelectorAll<HTMLInputElement>('[data-set-key]')];
+            const missing = inputs.find(input => !input.value.trim());
+            if (missing) { showStatus(`Enter the ${missing.labels?.[0]?.textContent ?? 'missing value'}.`, 'error'); missing.focus(); return; }
+            const credentials: Record<string, string> = {};
+            inputs.forEach(input => { credentials[input.dataset.setKey!] = input.value.trim(); input.value = ''; });
+            send({ command: 'saveApiSet', name, platform: _currentSavedApisPlatform, credentials });
             form.remove();
         });
         form.querySelector('#cancelApiEditBtn')?.addEventListener('click', () => form.remove());
@@ -610,6 +661,7 @@ window.addEventListener('message', (event: MessageEvent) => {
             break;
 
         case 'status':
+            if (msg.type === 'error') justSaved.clear();
             if (msg.status && msg.type) showStatus(msg.status, msg.type);
             if (msg.type === 'error') {
                 // error handling
