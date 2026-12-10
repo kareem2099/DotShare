@@ -66,6 +66,15 @@ it('says how to replace a refused Bluesky app password', async () => {
     expect(result.fix).toContain('accounts add bluesky --platform bluesky');
     expect(JSON.stringify(result)).not.toContain('private-');
 });
+it('passes on Bluesky\'s own reason for a malformed sign-in, on one line', async () => {
+    add('bluesky');
+    jest.mocked(axios.post).mockRejectedValue({ isAxiosError: true, response: { status: 400, data: { error: 'InvalidRequest', message: 'Invalid identifier\nor "password"' } } });
+    const result = await checkAccount(store, store.get('bluesky'));
+    expect(result.status).toBe('fail');
+    expect(result.message).toContain('("Invalid identifier or password")');
+    expect(result.message).toContain('name.bsky.social');
+    expect(JSON.stringify(result)).not.toContain('private-');
+});
 it('handles authentication, read-scope and rate-limit failures without exposing secrets', async () => {
     add('mastodon');
     for (const [status, expected] of [[401, 'fail'], [403, 'warn'], [429, 'fail']] as const) {

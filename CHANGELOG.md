@@ -15,7 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Scheduled times keep your offset.** The extension sends the time you picked with your UTC offset instead of converting it to UTC, so DotSuite can show it back in your time, such as in the email about a failed post.
 - **The extension sends only credentials that changed**, and shows what happened to each: saved with the account it belongs to, refused with the reason, or for another account (with a **Replace** button). It used to upload every key each time scheduling opened and only log failures. X keys are no longer sent; X reaches DotSuite through Connect.
-- `doctor --check-accounts` signs in to Bluesky with the app password instead of only resolving the handle, so a deleted or mistyped app password shows up.
+- `doctor --check-accounts` signs in to Bluesky with the app password instead of only resolving the handle, so a deleted or mistyped app password shows up, with Bluesky's own reason.
+
+### Fixed
+- **A Bluesky handle copied with "@" works.** `@name.bsky.social` used to be refused by Bluesky with a bare 400. The CLI and the extension now drop the "@" when you save the account, and also when signing in or syncing, so accounts saved before this work too.
+- A refused `cloud sync` names the platform once: "Bluesky refused the credential (401 …). Nothing was changed on DotSuite." instead of repeating it.
 
 ## [3.8.3] - 2026-12-03 — "Safe Retries"
 

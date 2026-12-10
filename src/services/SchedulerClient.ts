@@ -6,6 +6,7 @@ import { Logger } from '../utils/Logger';
 import FormData from 'form-data';
 import axios from 'axios';
 import { normalizeMastodonInstance } from '../platforms/mastodon';
+import { normalizeBlueskyIdentifier } from '../platforms/bluesky';
 import { createHash } from 'crypto';
 import { redactSensitiveText } from '../security/redaction';
 
@@ -144,7 +145,7 @@ export class SchedulerClient {
         switch (platform) {
             case 'telegram': return both('telegramBot', 'telegramChat', (bot, chat) => `${bot}::${chat}`);
             case 'devto': return (await context.secrets.get('devtoApiKey')) || undefined;
-            case 'bluesky': return both('blueskyIdentifier', 'blueskyPassword', (id, pw) => `${id}::${pw}`);
+            case 'bluesky': return both('blueskyIdentifier', 'blueskyPassword', (id, pw) => `${normalizeBlueskyIdentifier(id)}::${pw}`);
             case 'mastodon': return both('mastodonInstance', 'mastodonToken', (instance, t) => `${normalizeMastodonInstance(instance)}::${t}`);
             case 'linkedin': return (await context.secrets.get('linkedinToken')) || undefined;
             default: return undefined;

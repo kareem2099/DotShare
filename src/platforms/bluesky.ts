@@ -275,10 +275,16 @@ export async function shareToBlueSky(identifier: string, password: string, postD
     }
 }
 
+/** Bluesky refuses a handle copied with its "@", as profiles show it. */
+export function normalizeBlueskyIdentifier(value: string): string {
+    const trimmed = value.trim();
+    return trimmed.startsWith('@') ? trimmed.slice(1) : trimmed;
+}
+
 export async function authenticateBlueSky(identifier: string, password: string): Promise<{ accessJwt: string, refreshJwt: string, did: string }> {
     try {
         const response = await axios.post('https://bsky.social/xrpc/com.atproto.server.createSession', {
-            identifier,
+            identifier: normalizeBlueskyIdentifier(identifier),
             password
         });
 

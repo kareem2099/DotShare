@@ -10,6 +10,7 @@ import { characterCount } from './preview';
 import { PLATFORM_CONFIGS } from '../platforms/platform-config';
 import { scheduleSchema, requestIdSchema, Platform } from './schema';
 import { safeError } from './publisher';
+import { normalizeBlueskyIdentifier } from '../platforms/bluesky';
 import { assertNoKnownSecrets, redactSensitiveText } from '../security/redaction';
 import { failure } from '../platforms/delivery';
 
@@ -39,7 +40,10 @@ export function cloudCredential(platform: Platform, credentials: Record<string, 
         return value.trim();
     });
     switch (platform) {
-        case 'bluesky': return need('identifier', 'password').join('::');
+        case 'bluesky': {
+            const [identifier, password] = need('identifier', 'password');
+            return `${normalizeBlueskyIdentifier(identifier)}::${password}`;
+        }
         case 'mastodon': return need('instance', 'accessToken').join('::');
         case 'telegram': return need('botToken', 'chatId').join('::');
         case 'devto': return need('apiKey')[0];
@@ -50,13 +54,14 @@ export function cloudCredential(platform: Platform, credentials: Record<string, 
 }
 
 /** A readable reason from a DotSuite error, without request details or secrets. */
-function cloudError(error: unknown, platform: string): Error {
+function cloudError(error: unknown): Error {
     if (!axios.isAxiosError(error) || !error.response) return failure(safeError(error), error);
     const { status, data } = error.response as { status: number; data?: { error?: { message?: unknown } | string } };
     const said = typeof data?.error === 'string' ? data.error : typeof data?.error?.message === 'string' ? data.error.message : '';
     const reason = said ? redactSensitiveText(said).slice(0, 300) : `DotSuite answered ${status}`;
     if (status === 409) return new Error(`${reason} Run the command again with --replace-account to switch.`);
-    if (status === 422) return new Error(`${platform} refused the credential: ${reason}. Nothing was changed on DotSuite.`);
+    // DotSuite's reason already names the platform, e.g. "Bluesky refused the credential (401 …)".
+    if (status === 422) return new Error(`${reason.replace(/\.$/, '')}. Nothing was changed on DotSuite.`);
     if (status === 502) return new Error(`${reason}`);
     if (status === 429) return new Error('Too many credential checks. Wait a few minutes and try again. Nothing was changed.');
     if (status === 401) return new Error('DotSuite sign-in expired. Run dotshare-agent cloud login again.');
@@ -127,7 +132,7 @@ export class AgentCloud {
             if (!data?.account?.name) throw new Error('DotSuite is outdated and stored the credential without checking it. Check it with cloud status after the next scheduled post.');
             return { platform: account.platform, account: { id: String(data.account.id), name: redactSensitiveText(String(data.account.name)) }, verified_at: String(data.verified_at ?? ''), changed: data.changed !== false };
         } catch (error) {
-            throw cloudError(error, account.platform);
+            throw cloudError(error);
         }
     }
     /** Deletes DotSuite's stored credential for a platform. */
@@ -136,7 +141,7 @@ export class AgentCloud {
             await this.http.delete(`/v1/credentials/${encodeURIComponent(platform)}`, this.auth());
         } catch (error) {
             if (axios.isAxiosError(error) && error.response?.status === 404) throw new Error(`DotSuite has no ${platform} credential.`);
-            throw cloudError(error, platform);
+            throw cloudError(error);
         }
     }
     async list(status: 'pending' | 'failed' = 'pending', limit?: number): Promise<unknown[]> {

@@ -113,6 +113,21 @@ describe('cloud credentials', () => {
         expect(http.post.mock.calls.at(-1)?.[1]).toMatchObject({ replace_account: true });
     });
 
+    it('names the platform once when DotSuite reports a refusal', async () => {
+        http.post.mockRejectedValueOnce(axiosError(422, 'Bluesky refused the credential (401 Unauthorized: Invalid identifier or password)'));
+        const error = await cloud.syncCredential('personal-bluesky').catch(e => e as Error);
+        expect(error.message).toBe('Bluesky refused the credential (401 Unauthorized: Invalid identifier or password). Nothing was changed on DotSuite.');
+    });
+
+    it('drops the "@" a Bluesky handle is often copied with', async () => {
+        accounts.add({ id: 'at-bluesky', name: 'Bluesky', platform: 'bluesky', credentials: { identifier: ' @me.bsky.social ', password: 'private-app-password' } });
+        expect(accounts.get('at-bluesky')).toBeTruthy();
+        http.post.mockResolvedValueOnce({ data: { platform: 'bluesky', account: { id: 'did:plc:abc', name: '@me.bsky.social' }, verified_at: '2026-12-10T10:00:00Z' } });
+        await cloud.syncCredential('at-bluesky');
+        expect(http.post.mock.calls.at(-1)?.[1]).toMatchObject({ token: 'me.bsky.social::private-app-password' });
+        expect(() => accounts.add({ id: 'bare-at', name: 'Bluesky', platform: 'bluesky', credentials: { identifier: '@', password: 'p' } })).toThrow('Bluesky handle');
+    });
+
     it('never syncs X or Discord keys', async () => {
         accounts.add({ id: 'my-x', name: 'X', platform: 'x', credentials: { accessToken: 'private-x' } });
         await expect(cloud.syncCredential('my-x')).rejects.toThrow('Connect on dotsuite.dev');
