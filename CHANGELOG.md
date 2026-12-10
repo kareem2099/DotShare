@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.8.5] - 2026-12-10 — "Any Agent"
+
+VS Code extension 3.8.5 and `dotshare-cli` 3.2.5. The Publishing Library works with whichever agent DotShare is set up for, and saving a key in the sidebar says so.
+
+### Fixed
+- **The Publishing Library connects without Codex.** It only read Codex's `config.toml`, so it stayed Disconnected for Claude Code, Cursor and Antigravity users. With **Library: Client Config Path** empty it now looks in Codex, then Claude Code (`~/.claude.json`), Cursor and Antigravity, and uses the first with a `dotshare` entry. The setting also takes a JSON file. The launcher checks are unchanged.
+- **Long draft titles no longer overlap** the status line under them in the Library's drafts list.
+- **`doctor` without `--client` checks the agent DotShare is set up for**, instead of failing on a Codex config you never made.
+- **Saving a key is confirmed where you can see it.** The sidebar's messages used to appear at the very bottom, under every card. They now stay at the bottom of the view, and the field shows "✓ New key saved" once the key is stored. Enter saves too.
+- **The Saved APIs window is readable**: one title with the platform's name, a close button beside it, and a line saying what a set is for.
+
+### Changed
+- **A saved key set asks for everything its platform needs**, such as a bot token and chat ID for Telegram, so Load always has a complete set. The list shows each set's name with only the last 4 characters of its keys; account fields such as the chat ID or handle are shown in full. A name that looks like a key is refused, and one saved before this is hidden.
+
 ## [3.8.4] - 2026-12-10 — "Failure Alerts"
 
 VS Code extension 3.8.4 and `dotshare-cli` 3.2.4. You hear about a scheduled post that failed, and a key synced to DotSuite is checked before it replaces the one that works.

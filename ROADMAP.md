@@ -1,6 +1,6 @@
 # 🗺️ DotShare Roadmap
 
-> **Current release:** VS Code extension `v3.8.4` · `dotshare-cli` `v3.2.4` (MCP server and CLI)\
+> **Current release:** VS Code extension `v3.8.5` · `dotshare-cli` `v3.2.5` (MCP server and CLI)\
 > **Next milestone:** `v3.9.0` — Calendar & Articles\
 > **Principle:** Everything that runs on the user's machine with their own accounts stays free and open source. Paid DotSuite plans cover what runs on DotSuite servers.\
 > **Companion:** [AI Release Copilot roadmap](docs/AI_RELEASE_COPILOT_ROADMAP.md)
@@ -15,6 +15,7 @@ v3.6.x       ████████████████████  Local
 v3.7.0       ████████████████████  Connect: sign-in on dotsuite.dev, agent sign-in, video, stats ✅ Done
 v3.8.x       ████████████████████  X through DotSuite, agent skill, safe retries, footers      ✅ Done
 v3.8.4       ████████████████████  Failure alerts: email, checked cloud credentials             ✅ Done
+v3.8.5       ████████████████████  Any agent: Library beyond Codex, clearer key saving          ✅ Done
 ──────────────────────────────────────────────────────────────────────────────────────────────────────
 v3.9.0       ░░░░░░░░░░░░░░░░░░░░  Calendar & Articles: one calendar, stored article images      ⏳ Next
 v3.10.0      ░░░░░░░░░░░░░░░░░░░░  Conversations & Video: replies, YouTube, TikTok               🔵 Planned
@@ -118,6 +119,12 @@ Rules:
 ---
 
 ## ✅ Completed
+
+### v3.8.5 — Any Agent (December 2026)
+- [x] The Publishing Library finds DotShare in Codex, Claude Code, Cursor or Antigravity, and the config path setting takes TOML or JSON; `doctor` without `--client` checks the agent DotShare is set up for.
+- [x] Long titles no longer overlap in the Library's drafts list.
+- [x] The sidebar confirms a saved key in the field and keeps its messages in view; the Saved APIs window has a proper layout.
+- [x] Saved key sets require every field their platform needs and show only the last 4 characters of keys; key-like names are refused or hidden.
 
 ### v3.8.4 — Failure Alerts (December 2026)
 - [x] An email when a scheduled post fails, once per post and at most 5 a day, with the reason, what to do and the time in the user's offset; failures also show in VS Code, `list_scheduled_posts` and `doctor`. Design: [Cloud credentials](docs/design/CLOUD_CREDENTIALS.md).
