@@ -2,6 +2,17 @@
 
 ---
 
+## v3.8.4 — Failure Alerts
+
+*December 10, 2026*
+
+- **An email when a scheduled post fails.** DotSuite tells you which platform it missed, why, and what to do, with the time in your own time zone. One email per post, never more than 5 a day.
+- **Failures show up where you work.** VS Code shows each new failure once when you open scheduling, your agent sees the reason in `list_scheduled_posts`, and `doctor --check-accounts` warns about a connection whose last post failed.
+- **A key is checked before DotSuite keeps it.** DotSuite signs in with a synced key first. A refused key, or one for a different account, never replaces the one that works. From the terminal: `dotshare-agent cloud sync`, `cloud remove` and `cloud status`.
+- **Bluesky sign-in is really checked.** `doctor --check-accounts` signs in with the app password, so a deleted one shows up with Bluesky's own reason. A handle copied with "@" now works.
+
+---
+
 ## v3.8.3 — Safe Retries
 
 *December 3, 2026*

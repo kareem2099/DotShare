@@ -1,6 +1,6 @@
 # Cloud credentials (design)
 
-Status: built on December 8, 2026; failed-post emails built on December 10 (not released). DotShare 3.8.4 / dotshare-cli 3.2.4
+Status: released December 10, 2026. DotShare 3.8.4 / dotshare-cli 3.2.4
 and DotSuite Core.
 
 How a platform credential reaches DotSuite for cloud scheduling, from the VS Code

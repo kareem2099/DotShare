@@ -1,7 +1,7 @@
 # 🗺️ DotShare Roadmap
 
-> **Current release:** VS Code extension `v3.8.3` · `dotshare-cli` `v3.2.3` (MCP server and CLI)\
-> **Next milestone:** `v3.8.4` — Know when something fails, then `v3.9.0` — Calendar & Articles\
+> **Current release:** VS Code extension `v3.8.4` · `dotshare-cli` `v3.2.4` (MCP server and CLI)\
+> **Next milestone:** `v3.9.0` — Calendar & Articles\
 > **Principle:** Everything that runs on the user's machine with their own accounts stays free and open source. Paid DotSuite plans cover what runs on DotSuite servers.\
 > **Companion:** [AI Release Copilot roadmap](docs/AI_RELEASE_COPILOT_ROADMAP.md)
 
@@ -14,9 +14,9 @@ v3.0 – v3.5  ████████████████████  Web
 v3.6.x       ████████████████████  Local MCP server & shared Publishing Library                ✅ Done
 v3.7.0       ████████████████████  Connect: sign-in on dotsuite.dev, agent sign-in, video, stats ✅ Done
 v3.8.x       ████████████████████  X through DotSuite, agent skill, safe retries, footers      ✅ Done
+v3.8.4       ████████████████████  Failure alerts: email, checked cloud credentials             ✅ Done
 ──────────────────────────────────────────────────────────────────────────────────────────────────────
-v3.8.4       ░░░░░░░░░░░░░░░░░░░░  Know when something fails: alerts, checked cloud credentials ⏳ Next
-v3.9.0       ░░░░░░░░░░░░░░░░░░░░  Calendar & Articles: one calendar, stored article images      🔵 Planned
+v3.9.0       ░░░░░░░░░░░░░░░░░░░░  Calendar & Articles: one calendar, stored article images      ⏳ Next
 v3.10.0      ░░░░░░░░░░░░░░░░░░░░  Conversations & Video: replies, YouTube, TikTok               🔵 Planned
 Later        ░░░░░░░░░░░░░░░░░░░░  Multi-account cloud, remote MCP, teams                        🔵 Planned
 ```
@@ -43,30 +43,7 @@ Rules:
 
 ---
 
-## ⏳ v3.8.4 — Know when something fails
-
-> **Why:** On December 7 a scheduled Bluesky post failed with a 401 because the app password stored in DotSuite no longer worked, and nothing said so. Design: [Cloud credentials](docs/design/CLOUD_CREDENTIALS.md).
-
-- [ ] **`FAILED_POST_ALERTS`** — Notify the user when a scheduled post fails, with the reason and what to do, by email, in the extension and in `list_scheduled_posts`. The email goes out once per post when DotSuite stops retrying it, at most 5 a day and then one notice, with the start of the post (links left out) and no credentials.
-- [ ] **`CLOUD_CHECK`** — Show each DotSuite connection's account, where its credential came from, when it was last checked and whether its last post worked; `doctor` warns about one that is failing.
-- [ ] **`CLOUD_SYNC`** — DotSuite signs in with a credential before storing it and keeps the old one when the new one fails or belongs to another account. The extension sends only changed credentials and shows every result; the CLI gets `cloud sync`, `cloud remove` and `cloud status`. No MCP tool uploads credentials.
-- [ ] **`CREDENTIAL_ENCRYPTION`** — Stored credentials bound to their user and platform, with a versioned key and a migration of existing rows.
-- [ ] **`CHECK_ACCOUNTS_LOGIN`** — `doctor --check-accounts` signs in to Bluesky with the app password (never posting) instead of only resolving the handle.
-- [ ] Ships the README and dependency updates made after 3.8.3.
-
-**Surfaces**
-
-| Feature | Extension | MCP | Skill | Core | Website |
-|---|---|---|---|---|---|
-| `FAILED_POST_ALERTS` | Notification with the reason | `list_scheduled_posts` returns failures and reasons | Tells the user about failures | Records the reason; sends the email | Already lists failed posts with the error; add what to do |
-| `CLOUD_CHECK` | Status on each account card | `list_cloud_connections` and `cloud status` return account, source, last check and result; `doctor` | Checks before scheduling | Stores account, source, `verified_at`, last result | Status page |
-| `CLOUD_SYNC` | Only changed credentials; results shown; remove button | `cloud sync`, `cloud remove`; no upload tool | Tells the user to run `cloud sync` themselves | Check before storing; `DELETE /v1/credentials/:platform`; rate limit | — Connect buttons unchanged |
-| `CREDENTIAL_ENCRYPTION` | — server only | — server only | — | Row-bound encryption, key version, migration | — |
-| `CHECK_ACCOUNTS_LOGIN` | — doctor is CLI only | `doctor --check-accounts` | — no agent change | — local accounts only | — |
-
----
-
-## 🔵 v3.9.0 — Calendar & Articles
+## ⏳ v3.9.0 — Calendar & Articles
 
 > **Why:** Nobody, human or agent, can see what is scheduled across platforms, articles can't really be scheduled, and article images are uploaded by hand. Design: [Content calendar](docs/design/CONTENT_CALENDAR.md).
 
@@ -141,6 +118,12 @@ Rules:
 ---
 
 ## ✅ Completed
+
+### v3.8.4 — Failure Alerts (December 2026)
+- [x] An email when a scheduled post fails, once per post and at most 5 a day, with the reason, what to do and the time in the user's offset; failures also show in VS Code, `list_scheduled_posts` and `doctor`. Design: [Cloud credentials](docs/design/CLOUD_CREDENTIALS.md).
+- [x] DotSuite signs in with a synced credential before storing it and keeps the old one when the new one is refused or belongs to another account; `cloud sync`, `cloud remove` and `cloud status` in the CLI; the extension sends only changed credentials and shows each result.
+- [x] Stored credentials bound to their user, platform and field (`v2:` AES-GCM), with a one-way migration of existing rows.
+- [x] `doctor --check-accounts` signs in to Bluesky; a handle copied with "@" works; refusals carry the platform's own reason; platform errors carry no tokens.
 
 ### v3.8.3 — Safe Retries (December 2026)
 - [x] A publish that provably sent nothing is `Failed` and can be retried with the same request ID; threads on Mastodon, Bluesky and X continue from the part that stopped. Anything that may have been posted is still never resent.
