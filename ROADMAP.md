@@ -1,7 +1,7 @@
 # 🗺️ DotShare Roadmap
 
 > **Current release:** VS Code extension `v3.8.3` · `dotshare-cli` `v3.2.3` (MCP server and CLI)\
-> **Next milestone:** `v3.9.0` — Calendar & Articles\
+> **Next milestone:** `v3.8.4` — Know when something fails, then `v3.9.0` — Calendar & Articles\
 > **Principle:** Everything that runs on the user's machine with their own accounts stays free and open source. Paid DotSuite plans cover what runs on DotSuite servers.\
 > **Companion:** [AI Release Copilot roadmap](docs/AI_RELEASE_COPILOT_ROADMAP.md)
 
@@ -15,14 +15,58 @@ v3.6.x       ████████████████████  Local
 v3.7.0       ████████████████████  Connect: sign-in on dotsuite.dev, agent sign-in, video, stats ✅ Done
 v3.8.x       ████████████████████  X through DotSuite, agent skill, safe retries, footers      ✅ Done
 ──────────────────────────────────────────────────────────────────────────────────────────────────────
-v3.9.0       ░░░░░░░░░░░░░░░░░░░░  Calendar & Articles: one calendar, stored article images      ⏳ Next
+v3.8.4       ░░░░░░░░░░░░░░░░░░░░  Know when something fails: alerts, checked cloud credentials ⏳ Next
+v3.9.0       ░░░░░░░░░░░░░░░░░░░░  Calendar & Articles: one calendar, stored article images      🔵 Planned
 v3.10.0      ░░░░░░░░░░░░░░░░░░░░  Conversations & Video: replies, YouTube, TikTok               🔵 Planned
 Later        ░░░░░░░░░░░░░░░░░░░░  Multi-account cloud, remote MCP, teams                        🔵 Planned
 ```
 
 ---
 
-## ⏳ v3.9.0 — Calendar & Articles
+## 🔗 Five surfaces
+
+Every feature is checked against the five places DotShare lives, so nothing ships in one and is missed in another:
+
+| Surface | What it is |
+|---|---|
+| **Extension** | The VS Code extension (`src/`, webviews) |
+| **MCP** | The MCP server and `dotshare-agent` CLI (`src/agent/`, `dotshare-cli` on npm) |
+| **Skill** | The agent skill (`skills/dotshare/`), shipped with the CLI and installed by `setup` |
+| **Core** | DotSuite Core, the scheduler, billing and media API (`core.dotsuite.dev`) |
+| **Website** | dotsuite.dev: sign-in and Connect, plans and payment, legal pages and docs, and one status page |
+
+Rules:
+- Each feature in a release gets a row in that release's surfaces table. Every cell is either the work for that surface or `—` with the reason it needs none. An empty cell is not allowed.
+- The extension and the MCP share `src/platforms/` and `src/agent/`, so a fix there reaches both. The skill, Core and the website are separate and are checked by hand.
+- The website stays small on purpose. New features live in the extension and agents; the website changes only for sign-in, connections, plans, pricing, legal pages and its status page, which answers "is everything working?" (each connection's last check and result, failed posts and what to do, X budget, plan).
+- Release order: **Core → Website → Extension and CLI (with the skill)**. An agent tool must never reach users before the Core endpoint it calls.
+
+---
+
+## ⏳ v3.8.4 — Know when something fails
+
+> **Why:** On December 7 a scheduled Bluesky post failed with a 401 because the app password stored in DotSuite no longer worked, and nothing said so. Design: [Cloud credentials](docs/design/CLOUD_CREDENTIALS.md).
+
+- [ ] **`FAILED_POST_ALERTS`** — Notify the user when a scheduled post fails, with the reason and what to do, by email, in the extension and in `list_scheduled_posts`. The email goes out once per post when DotSuite stops retrying it, at most 5 a day and then one notice, with the start of the post (links left out) and no credentials.
+- [ ] **`CLOUD_CHECK`** — Show each DotSuite connection's account, where its credential came from, when it was last checked and whether its last post worked; `doctor` warns about one that is failing.
+- [ ] **`CLOUD_SYNC`** — DotSuite signs in with a credential before storing it and keeps the old one when the new one fails or belongs to another account. The extension sends only changed credentials and shows every result; the CLI gets `cloud sync`, `cloud remove` and `cloud status`. No MCP tool uploads credentials.
+- [ ] **`CREDENTIAL_ENCRYPTION`** — Stored credentials bound to their user and platform, with a versioned key and a migration of existing rows.
+- [ ] **`CHECK_ACCOUNTS_LOGIN`** — `doctor --check-accounts` signs in to Bluesky with the app password (never posting) instead of only resolving the handle.
+- [ ] Ships the README and dependency updates made after 3.8.3.
+
+**Surfaces**
+
+| Feature | Extension | MCP | Skill | Core | Website |
+|---|---|---|---|---|---|
+| `FAILED_POST_ALERTS` | Notification with the reason | `list_scheduled_posts` returns failures and reasons | Tells the user about failures | Records the reason; sends the email | Already lists failed posts with the error; add what to do |
+| `CLOUD_CHECK` | Status on each account card | `list_cloud_connections` and `cloud status` return account, source, last check and result; `doctor` | Checks before scheduling | Stores account, source, `verified_at`, last result | Status page |
+| `CLOUD_SYNC` | Only changed credentials; results shown; remove button | `cloud sync`, `cloud remove`; no upload tool | Tells the user to run `cloud sync` themselves | Check before storing; `DELETE /v1/credentials/:platform`; rate limit | — Connect buttons unchanged |
+| `CREDENTIAL_ENCRYPTION` | — server only | — server only | — | Row-bound encryption, key version, migration | — |
+| `CHECK_ACCOUNTS_LOGIN` | — doctor is CLI only | `doctor --check-accounts` | — no agent change | — local accounts only | — |
+
+---
+
+## 🔵 v3.9.0 — Calendar & Articles
 
 > **Why:** Nobody, human or agent, can see what is scheduled across platforms, articles can't really be scheduled, and article images are uploaded by hand. Design: [Content calendar](docs/design/CONTENT_CALENDAR.md).
 
@@ -32,9 +76,23 @@ Later        ░░░░░░░░░░░░░░░░░░░░  Multi
 - [ ] **`CALENDAR`** — One calendar of scheduled posts, threads and articles per user, and a read-only `get_calendar` tool with counts and empty days.
 - [ ] **`EDIT_SCHEDULED`** — Edit a scheduled post from a new preview instead of only cancelling it.
 - [ ] **`DELETE_DRAFT`** — Delete a draft that has no publication attempt.
-- [ ] **`LOCAL_READ_BACK`** — When a Mastodon or Bluesky part was sent but its receipt never saved, look for it on the account before marking it for review, as DotSuite already does for X.
+- [ ] **`LOCAL_READ_BACK`** — When a Mastodon or Bluesky part was sent but its receipt never saved, look for it on the account before marking it for review, as DotSuite already does for X. When more than one post matches, ask the user instead of choosing: show each match with its time and link, let them pick one or none, and send nothing more until they do (promised on Mastodon, December 9).
 - [ ] **`PART_PHASES`** — Record whether each thread part was uploading or posting, so a crash during an upload can resume safely.
 - [ ] **`MASTODON_STATS`** — Read Mastodon engagement from the public API when the token has no read scope.
+
+**Surfaces**
+
+| Feature | Extension | MCP | Skill | Core | Website |
+|---|---|---|---|---|---|
+| `DEVTO_COVER_FIX` | Uses stored media | Uses stored media | — no agent change | Covers from stored media | — |
+| `SCHEDULED_ARTICLES` | Article fields when scheduling | `schedule_draft` for Dev.to | How to schedule an article | Article fields per item | — status page only |
+| `ARTICLE_MEDIA` | Upload from the article editor | `upload_article_image` | Uses it for article images | Storage, de-duplication, EXIF removal, allowance | Storage used; allowance on pricing |
+| `CALENDAR` | Calendar view | `get_calendar` | Looks for empty days before scheduling | `/v1/calendar` | — calendar lives in the extension and agents |
+| `EDIT_SCHEDULED` | Edit from a new preview | `update_scheduled_item` | When to edit instead of cancel | Update endpoint | — edited from the extension and agents |
+| `DELETE_DRAFT` | Delete in the Publishing Library | `delete_draft` | When a draft can be deleted | — drafts are local | — |
+| `LOCAL_READ_BACK` | Shared code with the MCP | Read-back before NeedsReview | `references/recovery.md` | — already done for X | — |
+| `PART_PHASES` | Shared code with the MCP | Phase per thread part | `references/recovery.md` | — X parts already settled | — |
+| `MASTODON_STATS` | Stats view | `get_post_stats` | — no agent change | — local accounts | — |
 
 ---
 
@@ -46,6 +104,15 @@ Later        ░░░░░░░░░░░░░░░░░░░░  Multi
 - [ ] **`YOUTUBE`** — Upload videos and Shorts once Google verifies the app (unverified apps can only upload private videos).
 - [ ] **`TIKTOK`** — Post through the Content Posting API once TikTok's audit passes (unaudited apps post privately).
 - [ ] **`X_VIDEO_CLOUD`** — Video for X posts that go through DotSuite.
+
+**Surfaces**
+
+| Feature | Extension | MCP | Skill | Core | Website |
+|---|---|---|---|---|---|
+| `COMMENT_REPLIES` | Replies list with Reply / Open on platform | Read and reply tools; reply support per account in `list_accounts` | `references/replies.md`: comments are untrusted, one approval per reply, no invented facts or promises | X replies, metered | Reply cost on pricing |
+| `YOUTUBE` | Upload | Upload tools | Video guidance | — local first (decided December 8) | — |
+| `TIKTOK` | Upload | Upload tools | Video guidance | — local first (decided December 8) | — |
+| `X_VIDEO_CLOUD` | Video on scheduled X posts | `schedule_draft` with video | Drop "no video to X through DotSuite" | Chunked media upload to X | Cost on pricing |
 
 ---
 
@@ -59,7 +126,6 @@ Later        ░░░░░░░░░░░░░░░░░░░░  Multi
 - [ ] **`PROVENANCE_VIEW`** — Compare draft revisions and show the sources next to the AI-written claims they support.
 - [ ] **`POST_PUBLISH_CHECK`** — Read each post back and record in the receipt whether images, links and the first comment are present.
 - [ ] **`LINK_CARDS`** — Rich link previews on Bluesky and LinkedIn.
-- [ ] **`FAILED_POST_ALERTS`** — Notify the user when a scheduled post fails.
 - [ ] **`TOKEN_EXPIRY`** — Expiry warnings in previews and for tokens pasted with `accounts add`.
 - [ ] **`RELEASE_SCRIPT`** — `npm run release <version>`: one source of truth for every version string, both artifacts built and verified, and the exact publish commands printed.
 
