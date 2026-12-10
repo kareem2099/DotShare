@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { ConfigHandler } from '../../handlers/ConfigHandler';
 import { StorageManager } from '../../storage/storage-manager';
-import { ALL_SECRET_KEYS } from '../credentials';
+import { ALL_SECRET_KEYS, nameLooksLikeKey, publicApiConfiguration } from '../credentials';
 
 function fixture() {
     const secretValues = new Map<string, string>();
@@ -72,12 +72,22 @@ it('lists saved configurations without credentials and activates them on the hos
     expect(JSON.stringify(f.messages)).not.toContain('private-devto-value');
 });
 
-it('snapshots a Saved API from secrets without a round trip through the webview', async () => {
-    f.secretValues.set('devtoApiKey', 'snapshot-private-key');
-    await f.handler.handleMessage({ command: 'saveApiSet', platform: 'devto', name: 'Personal' });
-    const saved = JSON.parse(f.secretValues.get('savedApis_devto')!);
-    expect(saved[0].credentials).toEqual({ devtoApiKey: 'snapshot-private-key' });
-    expect(JSON.stringify(f.messages)).not.toContain('snapshot-private-key');
+it('saves a set from every field its platform needs and shows only the last 4 characters of keys', async () => {
+    await f.handler.handleMessage({ command: 'saveApiSet', platform: 'telegram', name: 'Work bot', credentials: { telegramBot: 'set-private-bot-token-9f2c' } });
+    expect(f.secretValues.get('savedApis_telegram')).toBeUndefined();
+    expect(f.messages.at(-1)).toMatchObject({ type: 'error', status: expect.stringContaining('Chat ID') });
+    await f.handler.handleMessage({ command: 'saveApiSet', platform: 'telegram', name: 'Work bot', credentials: { telegramBot: 'set-private-bot-token-9f2c', telegramChat: '@work' } });
+    const saved = JSON.parse(f.secretValues.get('savedApis_telegram')!);
+    expect(saved[0].credentials).toEqual({ telegramBot: 'set-private-bot-token-9f2c', telegramChat: '@work' });
+    const listed = f.messages.find(m => m.command === 'savedApisLoaded')!.savedApis[0];
+    expect(listed).toMatchObject({ name: 'Work bot', keys: [{ label: 'Bot token', value: '••••9f2c' }, { label: 'Chat ID', value: '@work' }] });
+    expect(JSON.stringify(f.messages)).not.toContain('set-private-bot-token');
+});
+
+it('refuses a key typed as the set name', async () => {
+    await f.handler.handleMessage({ command: 'saveApiSet', platform: 'devto', name: 'set-private-devto-key', credentials: { devtoApiKey: 'set-private-devto-key' } });
+    expect(f.secretValues.get('savedApis_devto')).toBeUndefined();
+    expect(f.messages.at(-1)).toMatchObject({ type: 'error', status: expect.stringContaining('looks like a key') });
 });
 
 it('clears every known credential, saved list, legacy list and cloud consent', async () => {
@@ -113,4 +123,18 @@ it('retains legacy credentials if secure migration fails', async () => {
     f.context.secrets.store.mockRejectedValue(new Error('keyring unavailable'));
     await new StorageManager(f.context as unknown as vscode.ExtensionContext).loadSavedApis('devto');
     expect(f.state.has('savedApis_devto')).toBe(true);
+});
+
+describe('saved set names that are keys', () => {
+    const set = (name: string) => ({ id: 'devto_1', name, platform: 'devto' as const, created: '', credentials: { devtoApiKey: 'fixture0key0value0abcd' } as never });
+    it('never sends a key typed as a set name to the sidebar', () => {
+        expect(publicApiConfiguration(set('fixture0key0value0abcd')).name).toBe('Hidden name (it looked like a key)');
+        expect(publicApiConfiguration(set('Ab1cD2eF3gH4iJ5kL6mN7oP8')).name).toBe('Hidden name (it looked like a key)');
+        expect(publicApiConfiguration(set('Personal')).name).toBe('Personal');
+        expect(publicApiConfiguration(set('Work account 2026')).name).toBe('Work account 2026');
+    });
+    it('treats a set\'s own key, or part of it, as a key', () => {
+        expect(nameLooksLikeKey('my fixture0key0value0abcd', ['fixture0key0value0abcd'])).toBe(true);
+        expect(nameLooksLikeKey('Work', ['fixture0key0value0abcd'])).toBe(false);
+    });
 });

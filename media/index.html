@@ -424,23 +424,20 @@
         </div>
     </div>
 
-    <div id="savedApisModal" class="modal" style="display: none;">
+    <div id="savedApisModal" class="modal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="savedApisTitle">
         <div class="modal-content">
             <div class="modal-header">
-                <h3><span data-key="savedApiSets">Saved API Configurations</span> <span id="currentPlatformName"></span>
-                </h3>
-                <span id="closeSavedApisModal" class="close-modal">&times;</span>
+                <h3 id="savedApisTitle"><span data-key="savedApiSets">Saved key sets</span> <span id="currentPlatformName"></span></h3>
+                <button id="closeSavedApisModal" class="close-modal" type="button" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
-                <div class="saved-apis-section">
-                    <div class="saved-apis-header">
-                        <h4 data-key="savedApiSets">Your Saved API Sets</h4>
-                        <button id="addNewApiSetBtn" class="add-new-btn" data-key="addNewBtn">➕ Add New</button>
-                    </div>
-                    <div id="savedApisList" class="saved-apis-list">
-                        <div class="no-saved-apis">
-                            <p data-key="noSavedApisYet">No saved API configurations yet.</p>
-                        </div>
+                <p class="saved-apis-intro" data-key="savedApisIntro">Save the keys this platform uses now under a name, then switch between accounts with Load.</p>
+                <div class="saved-apis-header">
+                    <button id="addNewApiSetBtn" class="add-new-btn" type="button" data-key="addNewBtn">➕ Add New</button>
+                </div>
+                <div id="savedApisList" class="saved-apis-list">
+                    <div class="no-saved-apis">
+                        <p data-key="noSavedApisYet">No saved key sets yet.</p>
                     </div>
                 </div>
             </div>

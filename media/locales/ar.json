@@ -101,12 +101,13 @@
   "disconnect": "قطع الاتصال",
   "activeAccount": "الحساب النشط:",
   "noSavedAccounts": "لا توجد حسابات محفوظة",
-  "savedApiSets": "مجموعات واجهة برمجة التطبيقات المحفوظة",
+  "savedApiSets": "مجموعات المفاتيح المحفوظة",
   "addNewBtn": "➕ إضافة جديد",
-  "noSavedApisYet": "لا توجد واجهات محفوظة بعد.",
+  "noSavedApisYet": "لا توجد مجموعات مفاتيح محفوظة بعد.",
   "accessTokenSecret": "الرقم السري للوصول",
   "webhookUrl": "رابط Webhook",
   "appPassword": "كلمة مرور التطبيق",
   "usernameHandle": "اسم المستخدم / المعرف",
-  "instanceUrl": "رابط السيرفر"
+  "instanceUrl": "رابط السيرفر",
+  "savedApisIntro": "احفظ المفاتيح التي تستخدمها هذه المنصة الآن باسم، ثم بدّل بين الحسابات باستخدام Load."
 }

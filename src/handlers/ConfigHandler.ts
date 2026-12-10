@@ -4,7 +4,7 @@ import * as path from 'path';
 import { SavedApiConfiguration } from '../types';
 import { Logger } from '../utils/Logger';
 import { redactSensitiveText } from '../security/redaction';
-import { AI_PROVIDERS, PLATFORM_SECRET_KEYS, credentialStatus, isPlatform, publicApiConfiguration } from '../security/credentials';
+import { AI_PROVIDERS, PLATFORM_SECRET_KEYS, CREDENTIAL_LABELS, credentialStatus, isPlatform, nameLooksLikeKey, publicApiConfiguration } from '../security/credentials';
 import { normalizeMastodonInstance } from '../platforms/mastodon';
 import { normalizeBlueskyIdentifier } from '../platforms/bluesky';
 
@@ -309,11 +309,18 @@ export class ConfigHandler {
         if (!isPlatform(message.platform) || typeof message.name !== 'string' || !message.name.trim()) {
             throw new Error('Platform and configuration name are required');
         }
+        // Load activates every field of a set, so the form must supply each one the platform needs.
+        const typed = message.credentials && typeof message.credentials === 'object' ? message.credentials as Record<string, unknown> : {};
         const credentials: Record<string, string> = {};
         for (const key of PLATFORM_SECRET_KEYS[message.platform]) {
-            const value = await this.context.secrets.get(key);
-            if (!value) throw new Error('Save platform credentials before creating a configuration');
+            let value = typeof typed[key] === 'string' ? (typed[key] as string).trim() : '';
+            if (!value) throw new Error(`Enter the ${CREDENTIAL_LABELS[key] ?? key}.`);
+            if (key === 'blueskyIdentifier') value = normalizeBlueskyIdentifier(value);
+            if (key === 'mastodonInstance') value = normalizeMastodonInstance(value);
             credentials[key] = value;
+        }
+        if (nameLooksLikeKey(message.name, Object.values(credentials))) {
+            throw new Error('That name looks like a key. Name the set something like Personal or Work; the keys are saved with it.');
         }
         const { StorageManager } = await import('../storage/storage-manager');
         const storage = new StorageManager(this.context);
@@ -322,7 +329,7 @@ export class ConfigHandler {
             credentials: credentials as unknown as SavedApiConfiguration['credentials'],
         });
         await this.handleLoadSavedApis({ command: 'loadSavedApis', platform: message.platform });
-        this.sendSuccess('API configuration saved securely.');
+        this.sendSuccess(`Saved "${message.name.trim()}".`);
     }
 
     private sendSuccess(message: string) {

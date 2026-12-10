@@ -457,11 +457,30 @@ header {
 
 .saved-apis-header {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-end;
     align-items: center;
-    margin-bottom: 16px;
-    padding-bottom: 12px;
-    border-bottom: 2px solid var(--border-color);
+    margin-bottom: 12px;
+}
+
+.saved-api-key {
+    display: block;
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-top: 2px;
+}
+
+.saved-api-key code {
+    font-family: var(--vscode-editor-font-family, monospace);
+    background: var(--input-bg);
+    padding: 1px 5px;
+    border-radius: 4px;
+}
+
+.saved-apis-intro {
+    margin: 0 0 12px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
 }
 
 .saved-apis-header h4 {
@@ -502,13 +521,28 @@ header {
 }
 
 /* ── Status Message ───────────────────────────────────────── */
+/* Fixed to the bottom of the sidebar so a save is confirmed wherever the user scrolled. */
 .status-message {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    z-index: 10000;
     padding: 10px 14px;
     border-radius: 6px;
     font-size: 12px;
     font-weight: 500;
-    margin-top: 12px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    color: var(--vscode-notifications-foreground, var(--text-color));
+    background: var(--vscode-notifications-background, var(--vscode-editorWidget-background, #252526));
+    border: 1px solid var(--vscode-notifications-border, var(--border-color));
+    border-left-width: 4px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
 }
+.status-message.success { border-left-color: var(--vscode-testing-iconPassed, #2dd4bf); }
+.status-message.error { border-left-color: var(--vscode-errorForeground, #f14c4c); }
+.status-message.info { border-left-color: var(--vscode-focusBorder, #007fd4); }
 
 /* ── Guidelines ───────────────────────────────────────────── */
 .guidelines {
@@ -653,6 +687,8 @@ header {
   margin: 6px 0;
 }
 
+.credential-saved-status.just-saved { font-weight: 600; }
+
 /* ── Quick Actions Bar ────────────────────────────────────── */
 .quick-actions-bar {
     display: flex;
@@ -713,9 +749,45 @@ header {
     border: 1px solid var(--vscode-editorWidget-border, #444);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
     width: 100%;
+    max-width: 440px;
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+    border-radius: 10px;
     position: relative;
     animation: modalPop 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+.modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.modal-header h3 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.close-modal {
+    flex: none;
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 20px;
+    line-height: 1;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.close-modal:hover { color: var(--text-color); background: var(--input-bg); }
+.close-modal:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+
+.modal-body { padding: 16px; }
 
 @keyframes modalPop {
     0% { opacity: 0; transform: translateY(20px) scale(0.95); }
