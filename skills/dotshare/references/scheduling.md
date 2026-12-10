@@ -16,8 +16,27 @@ connections, explain the option once; don't push it otherwise.
 
 ## Setup
 
-The user connects platforms in the DotSuite dashboard and runs `dotshare cloud login`
-in their terminal once. `list_cloud_connections` shows which platforms are connected.
+The user runs `dotshare-agent cloud login` in their terminal once. Platforms reach
+DotSuite in one of three ways, all done by the user:
+
+| Platform | How |
+|---|---|
+| X, LinkedIn | Connect on dotsuite.dev |
+| Bluesky, Mastodon, Telegram, Dev.to, LinkedIn | `dotshare-agent cloud sync <account>` in their terminal, or saving the account in the VS Code extension and opening scheduling |
+
+DotSuite signs in with a synced credential before keeping it, and keeps the old one if
+the new one is refused or belongs to another account. **Never run `cloud sync` or
+`cloud remove` yourself**, and there is no tool for them: they send or delete the
+user's secrets, so the user runs them.
+
+## Check before scheduling
+
+`list_cloud_connections` returns each connection's account, `source`, `verified_at`
+and the result of its last scheduled post (`last_result`, `last_error`). Before
+scheduling to a platform:
+- Not listed: tell the user how to connect it (table above).
+- `last_result: "failed"`: say so with the error, and that this post will likely fail
+  too until they update the credential and sync it again.
 
 ## Schedule a draft
 
@@ -37,5 +56,8 @@ only after the user approves the preview **and** the time:
 
 - `schedule_post { requestId, platforms, text, mediaUrls, scheduledAt }` sends one
   text to several platforms without a draft. `mediaUrls`: up to 4 HTTPS URLs.
-- `list_scheduled_posts` returns the IDs for
-  `cancel_scheduled_post { requestId, postId }`. Cancel only on the user's request.
+- `list_scheduled_posts` returns the pending posts with the IDs for
+  `cancel_scheduled_post { requestId, postId }` (cancel only on the user's request),
+  and the most recent `failed` posts with `last_error` and `advice`. When the user
+  asks what's scheduled or whether things went out, report failed posts first, with
+  the advice in plain words.

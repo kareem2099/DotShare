@@ -10,8 +10,63 @@ import { characterCount } from './preview';
 import { PLATFORM_CONFIGS } from '../platforms/platform-config';
 import { scheduleSchema, requestIdSchema, Platform } from './schema';
 import { safeError } from './publisher';
+import { normalizeBlueskyIdentifier } from '../platforms/bluesky';
 import { assertNoKnownSecrets, redactSensitiveText } from '../security/redaction';
 import { failure } from '../platforms/delivery';
+
+/** One DotSuite connection as status views show it. Never contains a secret. */
+export interface CloudConnection {
+    platform: string;
+    kind?: 'oauth' | 'credential';
+    account?: string | null;
+    source?: string | null;
+    verified_at?: string | null;
+    updated_at?: string;
+    last_result?: 'published' | 'failed' | null;
+    last_error?: string | null;
+    last_result_at?: string | null;
+}
+
+export interface CloudSyncResult { platform: Platform; account: { id: string; name: string }; verified_at: string; changed: boolean }
+
+/** Platforms whose local credential can be synced to DotSuite. X and LinkedIn sign in with Connect. */
+export const SYNCABLE: readonly Platform[] = ['bluesky', 'mastodon', 'telegram', 'devto', 'linkedin'];
+
+/** The value DotSuite stores for a platform, in the same form the extension sends. */
+export function cloudCredential(platform: Platform, credentials: Record<string, string>): string {
+    const need = (...keys: string[]): string[] => keys.map(key => {
+        const value = credentials[key];
+        if (typeof value !== 'string' || !value.trim()) throw new Error(`The local ${platform} account has no ${key}.`);
+        return value.trim();
+    });
+    switch (platform) {
+        case 'bluesky': {
+            const [identifier, password] = need('identifier', 'password');
+            return `${normalizeBlueskyIdentifier(identifier)}::${password}`;
+        }
+        case 'mastodon': return need('instance', 'accessToken').join('::');
+        case 'telegram': return need('botToken', 'chatId').join('::');
+        case 'devto': return need('apiKey')[0];
+        case 'linkedin': return need('accessToken')[0];
+        case 'x': throw new Error('X connects to DotSuite with Connect on dotsuite.dev, not with a synced key.');
+        default: throw new Error(`DotSuite doesn't schedule to ${platform}.`);
+    }
+}
+
+/** A readable reason from a DotSuite error, without request details or secrets. */
+function cloudError(error: unknown): Error {
+    if (!axios.isAxiosError(error) || !error.response) return failure(safeError(error), error);
+    const { status, data } = error.response as { status: number; data?: { error?: { message?: unknown } | string } };
+    const said = typeof data?.error === 'string' ? data.error : typeof data?.error?.message === 'string' ? data.error.message : '';
+    const reason = said ? redactSensitiveText(said).slice(0, 300) : `DotSuite answered ${status}`;
+    if (status === 409) return new Error(`${reason} Run the command again with --replace-account to switch.`);
+    // DotSuite's reason already names the platform, e.g. "Bluesky refused the credential (401 …)".
+    if (status === 422) return new Error(`${reason.replace(/\.$/, '')}. Nothing was changed on DotSuite.`);
+    if (status === 502) return new Error(`${reason}`);
+    if (status === 429) return new Error('Too many credential checks. Wait a few minutes and try again. Nothing was changed.');
+    if (status === 401) return new Error('DotSuite sign-in expired. Run dotshare-agent cloud login again.');
+    return new Error(reason);
+}
 
 /** DotSuite answers with `post_id`; older responses used `id` or `post.id`. */
 function scheduledId(data: unknown): string | undefined {
@@ -47,11 +102,60 @@ export class AgentCloud {
         if (!Array.isArray(response.data?.connected_platforms)) throw new Error('DotSuite returned an invalid connections response.');
         return response.data.connected_platforms;
     }
-    async list(): Promise<unknown[]> {
-        const response = await this.http.get('/v1/posts?status=pending', this.auth());
+    /** Each connection's account, source, last check and last result. */
+    async connectionStatus(): Promise<CloudConnection[]> {
+        const response = await this.http.get('/v1/oauth/connections', this.auth());
+        const text = (value: unknown): string | null => typeof value === 'string' ? redactSensitiveText(value).slice(0, 300) : null;
+        if (Array.isArray(response.data?.connections)) {
+            return (response.data.connections as Record<string, unknown>[]).map(c => ({
+                platform: String(c.platform), kind: c.kind === 'oauth' ? 'oauth' : 'credential',
+                account: text(c.account), source: text(c.source), verified_at: text(c.verified_at), updated_at: text(c.updated_at) ?? undefined,
+                last_result: c.last_result === 'published' || c.last_result === 'failed' ? c.last_result : null,
+                last_error: text(c.last_error), last_result_at: text(c.last_result_at),
+            }));
+        }
+        // An older DotSuite only lists platform names.
+        if (Array.isArray(response.data?.connected_platforms)) return (response.data.connected_platforms as string[]).map(platform => ({ platform }));
+        throw new Error('DotSuite returned an invalid connections response.');
+    }
+    /**
+     * Sends a local account's credential to DotSuite for cloud scheduling. DotSuite signs
+     * in with it first and keeps the stored one if it's refused or for another account.
+     * Only called from the CLI after the user confirms; there is no MCP tool for it.
+     */
+    async syncCredential(accountId: string, options: { replaceAccount?: boolean } = {}): Promise<CloudSyncResult> {
+        const account = this.accounts.get(accountId);
+        const token = cloudCredential(account.platform, await this.accounts.freshCredentials(accountId));
+        try {
+            const response = await this.http.post('/v1/credentials', { platform: account.platform, token, source: 'cli', replace_account: options.replaceAccount === true }, this.auth());
+            const data = response.data as Partial<CloudSyncResult> | undefined;
+            if (!data?.account?.name) throw new Error('DotSuite is outdated and stored the credential without checking it. Check it with cloud status after the next scheduled post.');
+            return { platform: account.platform, account: { id: String(data.account.id), name: redactSensitiveText(String(data.account.name)) }, verified_at: String(data.verified_at ?? ''), changed: data.changed !== false };
+        } catch (error) {
+            throw cloudError(error);
+        }
+    }
+    /** Deletes DotSuite's stored credential for a platform. */
+    async removeCredential(platform: Platform): Promise<void> {
+        try {
+            await this.http.delete(`/v1/credentials/${encodeURIComponent(platform)}`, this.auth());
+        } catch (error) {
+            if (axios.isAxiosError(error) && error.response?.status === 404) throw new Error(`DotSuite has no ${platform} credential.`);
+            throw cloudError(error);
+        }
+    }
+    async list(status: 'pending' | 'failed' = 'pending', limit?: number): Promise<unknown[]> {
+        const response = await this.http.get(`/v1/posts?status=${status}${limit ? `&limit=${limit}` : ''}`, this.auth());
         const posts = Array.isArray(response.data) ? response.data : response.data?.posts;
         if (!Array.isArray(posts)) throw new Error('DotSuite returned an invalid scheduled posts response.');
         return posts;
+    }
+    /** The most recent failed cloud posts, with DotSuite's reason and advice. */
+    async failed(limit = 10): Promise<unknown[]> {
+        return (await this.list('failed', limit)).map(post => {
+            const p = post as Record<string, unknown>;
+            return { ...p, last_error: typeof p.last_error === 'string' ? redactSensitiveText(p.last_error).slice(0, 500) : p.last_error };
+        });
     }
     async schedule(value: unknown): Promise<{ operation: Operation; replayed: boolean }> {
         const input = scheduleSchema.parse(value);

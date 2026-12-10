@@ -8,12 +8,12 @@
     "url": "https://github.com/kareem2099/DotShare",
     "source": "github"
   },
-  "version": "3.2.3",
+  "version": "3.2.4",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "dotshare-cli",
-      "version": "3.2.3",
+      "version": "3.2.4",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [3.8.4] - 2026-12-10 — "Failure Alerts"
+
+VS Code extension 3.8.4 and `dotshare-cli` 3.2.4. You hear about a scheduled post that failed, and a key synced to DotSuite is checked before it replaces the one that works.
+
+### Added
+- **`dotshare-agent cloud sync <account>`** sends a local account's credential to DotSuite for scheduled posts, after you confirm. DotSuite signs in with it first and keeps the one it has if the new one is refused or belongs to another account (`--replace-account` switches). `cloud remove <platform>` deletes it from DotSuite, and `cloud status` shows each connection's account, where it came from, its last check and its last scheduled post. No MCP tool sends credentials.
+- **Failed scheduled posts are reported.** `list_scheduled_posts` returns the most recent failed posts with the reason and what to do, VS Code shows each new failure once when you open scheduling, and `list_cloud_connections` shows connections whose last post failed.
+- `doctor --check-accounts` warns about DotSuite connections whose last scheduled post failed, with the command that fixes it.
+
+### Changed
+- **Scheduled times keep your offset.** The extension sends the time you picked with your UTC offset instead of converting it to UTC, so DotSuite can show it back in your time, such as in the email about a failed post.
+- **The extension sends only credentials that changed**, and shows what happened to each: saved with the account it belongs to, refused with the reason, or for another account (with a **Replace** button). It used to upload every key each time scheduling opened and only log failures. X keys are no longer sent; X reaches DotSuite through Connect.
+- `doctor --check-accounts` signs in to Bluesky with the app password instead of only resolving the handle, so a deleted or mistyped app password shows up, with Bluesky's own reason.
+
+### Fixed
+- **A Bluesky handle copied with "@" works.** `@name.bsky.social` used to be refused by Bluesky with a bare 400. The CLI and the extension now drop the "@" when you save the account, and also when signing in or syncing, so accounts saved before this work too.
+- A refused `cloud sync` names the platform once: "Bluesky refused the credential (401 …). Nothing was changed on DotSuite." instead of repeating it.
+
 ## [3.8.3] - 2026-12-03 — "Safe Retries"
 
 VS Code extension 3.8.3 and `dotshare-cli` 3.2.3. A publish that sent nothing can be retried safely, threads continue where they stopped, and each account can have a saved footer.

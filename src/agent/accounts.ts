@@ -6,6 +6,7 @@ import { rememberSecret } from '../security/redaction';
 import { LocalVault } from '../security/vault';
 import { privateDirectory, privateRead, privateWriteJson } from '../security/private-files';
 import { normalizeMastodonInstance } from '../platforms/mastodon';
+import { normalizeBlueskyIdentifier } from '../platforms/bluesky';
 import { AccountInput, accountInputSchema, accountIdSchema, CREDENTIAL_FIELDS, footerSchema, OPTIONAL_CREDENTIAL_FIELDS, Platform } from './schema';
 import { refreshXToken, XRefresher } from './token-refresh';
 
@@ -66,6 +67,10 @@ export class AccountStore {
         if (Object.keys(input.credentials).some(key => !allowed.includes(key))) throw new Error(`Allowed credentials: ${allowed.join(', ')}.`);
         if (input.credentials.expiresAt !== undefined && !/^[0-9]{1,12}$/.test(input.credentials.expiresAt)) throw new Error('expiresAt must be Unix seconds.');
         if (input.platform === 'mastodon') input.credentials.instance = normalizeMastodonInstance(input.credentials.instance);
+        if (input.platform === 'bluesky') {
+            input.credentials.identifier = normalizeBlueskyIdentifier(input.credentials.identifier);
+            if (!input.credentials.identifier) throw new Error('Enter your Bluesky handle, such as name.bsky.social.');
+        }
         if (input.platform === 'telegram' && !/^[0-9]+:[A-Za-z0-9_-]+$/.test(input.credentials.botToken)) throw new Error('Invalid Telegram bot token format.');
         if (input.platform === 'discord') {
             const url = new URL(input.credentials.webhookUrl);

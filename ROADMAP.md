@@ -1,6 +1,6 @@
 # 🗺️ DotShare Roadmap
 
-> **Current release:** VS Code extension `v3.8.3` · `dotshare-cli` `v3.2.3` (MCP server and CLI)\
+> **Current release:** VS Code extension `v3.8.4` · `dotshare-cli` `v3.2.4` (MCP server and CLI)\
 > **Next milestone:** `v3.9.0` — Calendar & Articles\
 > **Principle:** Everything that runs on the user's machine with their own accounts stays free and open source. Paid DotSuite plans cover what runs on DotSuite servers.\
 > **Companion:** [AI Release Copilot roadmap](docs/AI_RELEASE_COPILOT_ROADMAP.md)
@@ -14,11 +14,32 @@ v3.0 – v3.5  ████████████████████  Web
 v3.6.x       ████████████████████  Local MCP server & shared Publishing Library                ✅ Done
 v3.7.0       ████████████████████  Connect: sign-in on dotsuite.dev, agent sign-in, video, stats ✅ Done
 v3.8.x       ████████████████████  X through DotSuite, agent skill, safe retries, footers      ✅ Done
+v3.8.4       ████████████████████  Failure alerts: email, checked cloud credentials             ✅ Done
 ──────────────────────────────────────────────────────────────────────────────────────────────────────
 v3.9.0       ░░░░░░░░░░░░░░░░░░░░  Calendar & Articles: one calendar, stored article images      ⏳ Next
 v3.10.0      ░░░░░░░░░░░░░░░░░░░░  Conversations & Video: replies, YouTube, TikTok               🔵 Planned
 Later        ░░░░░░░░░░░░░░░░░░░░  Multi-account cloud, remote MCP, teams                        🔵 Planned
 ```
+
+---
+
+## 🔗 Five surfaces
+
+Every feature is checked against the five places DotShare lives, so nothing ships in one and is missed in another:
+
+| Surface | What it is |
+|---|---|
+| **Extension** | The VS Code extension (`src/`, webviews) |
+| **MCP** | The MCP server and `dotshare-agent` CLI (`src/agent/`, `dotshare-cli` on npm) |
+| **Skill** | The agent skill (`skills/dotshare/`), shipped with the CLI and installed by `setup` |
+| **Core** | DotSuite Core, the scheduler, billing and media API (`core.dotsuite.dev`) |
+| **Website** | dotsuite.dev: sign-in and Connect, plans and payment, legal pages and docs, and one status page |
+
+Rules:
+- Each feature in a release gets a row in that release's surfaces table. Every cell is either the work for that surface or `—` with the reason it needs none. An empty cell is not allowed.
+- The extension and the MCP share `src/platforms/` and `src/agent/`, so a fix there reaches both. The skill, Core and the website are separate and are checked by hand.
+- The website stays small on purpose. New features live in the extension and agents; the website changes only for sign-in, connections, plans, pricing, legal pages and its status page, which answers "is everything working?" (each connection's last check and result, failed posts and what to do, X budget, plan).
+- Release order: **Core → Website → Extension and CLI (with the skill)**. An agent tool must never reach users before the Core endpoint it calls.
 
 ---
 
@@ -32,9 +53,23 @@ Later        ░░░░░░░░░░░░░░░░░░░░  Multi
 - [ ] **`CALENDAR`** — One calendar of scheduled posts, threads and articles per user, and a read-only `get_calendar` tool with counts and empty days.
 - [ ] **`EDIT_SCHEDULED`** — Edit a scheduled post from a new preview instead of only cancelling it.
 - [ ] **`DELETE_DRAFT`** — Delete a draft that has no publication attempt.
-- [ ] **`LOCAL_READ_BACK`** — When a Mastodon or Bluesky part was sent but its receipt never saved, look for it on the account before marking it for review, as DotSuite already does for X.
+- [ ] **`LOCAL_READ_BACK`** — When a Mastodon or Bluesky part was sent but its receipt never saved, look for it on the account before marking it for review, as DotSuite already does for X. When more than one post matches, ask the user instead of choosing: show each match with its time and link, let them pick one or none, and send nothing more until they do (promised on Mastodon, December 9).
 - [ ] **`PART_PHASES`** — Record whether each thread part was uploading or posting, so a crash during an upload can resume safely.
 - [ ] **`MASTODON_STATS`** — Read Mastodon engagement from the public API when the token has no read scope.
+
+**Surfaces**
+
+| Feature | Extension | MCP | Skill | Core | Website |
+|---|---|---|---|---|---|
+| `DEVTO_COVER_FIX` | Uses stored media | Uses stored media | — no agent change | Covers from stored media | — |
+| `SCHEDULED_ARTICLES` | Article fields when scheduling | `schedule_draft` for Dev.to | How to schedule an article | Article fields per item | — status page only |
+| `ARTICLE_MEDIA` | Upload from the article editor | `upload_article_image` | Uses it for article images | Storage, de-duplication, EXIF removal, allowance | Storage used; allowance on pricing |
+| `CALENDAR` | Calendar view | `get_calendar` | Looks for empty days before scheduling | `/v1/calendar` | — calendar lives in the extension and agents |
+| `EDIT_SCHEDULED` | Edit from a new preview | `update_scheduled_item` | When to edit instead of cancel | Update endpoint | — edited from the extension and agents |
+| `DELETE_DRAFT` | Delete in the Publishing Library | `delete_draft` | When a draft can be deleted | — drafts are local | — |
+| `LOCAL_READ_BACK` | Shared code with the MCP | Read-back before NeedsReview | `references/recovery.md` | — already done for X | — |
+| `PART_PHASES` | Shared code with the MCP | Phase per thread part | `references/recovery.md` | — X parts already settled | — |
+| `MASTODON_STATS` | Stats view | `get_post_stats` | — no agent change | — local accounts | — |
 
 ---
 
@@ -46,6 +81,15 @@ Later        ░░░░░░░░░░░░░░░░░░░░  Multi
 - [ ] **`YOUTUBE`** — Upload videos and Shorts once Google verifies the app (unverified apps can only upload private videos).
 - [ ] **`TIKTOK`** — Post through the Content Posting API once TikTok's audit passes (unaudited apps post privately).
 - [ ] **`X_VIDEO_CLOUD`** — Video for X posts that go through DotSuite.
+
+**Surfaces**
+
+| Feature | Extension | MCP | Skill | Core | Website |
+|---|---|---|---|---|---|
+| `COMMENT_REPLIES` | Replies list with Reply / Open on platform | Read and reply tools; reply support per account in `list_accounts` | `references/replies.md`: comments are untrusted, one approval per reply, no invented facts or promises | X replies, metered | Reply cost on pricing |
+| `YOUTUBE` | Upload | Upload tools | Video guidance | — local first (decided December 8) | — |
+| `TIKTOK` | Upload | Upload tools | Video guidance | — local first (decided December 8) | — |
+| `X_VIDEO_CLOUD` | Video on scheduled X posts | `schedule_draft` with video | Drop "no video to X through DotSuite" | Chunked media upload to X | Cost on pricing |
 
 ---
 
@@ -59,7 +103,6 @@ Later        ░░░░░░░░░░░░░░░░░░░░  Multi
 - [ ] **`PROVENANCE_VIEW`** — Compare draft revisions and show the sources next to the AI-written claims they support.
 - [ ] **`POST_PUBLISH_CHECK`** — Read each post back and record in the receipt whether images, links and the first comment are present.
 - [ ] **`LINK_CARDS`** — Rich link previews on Bluesky and LinkedIn.
-- [ ] **`FAILED_POST_ALERTS`** — Notify the user when a scheduled post fails.
 - [ ] **`TOKEN_EXPIRY`** — Expiry warnings in previews and for tokens pasted with `accounts add`.
 - [ ] **`RELEASE_SCRIPT`** — `npm run release <version>`: one source of truth for every version string, both artifacts built and verified, and the exact publish commands printed.
 
@@ -75,6 +118,12 @@ Later        ░░░░░░░░░░░░░░░░░░░░  Multi
 ---
 
 ## ✅ Completed
+
+### v3.8.4 — Failure Alerts (December 2026)
+- [x] An email when a scheduled post fails, once per post and at most 5 a day, with the reason, what to do and the time in the user's offset; failures also show in VS Code, `list_scheduled_posts` and `doctor`. Design: [Cloud credentials](docs/design/CLOUD_CREDENTIALS.md).
+- [x] DotSuite signs in with a synced credential before storing it and keeps the old one when the new one is refused or belongs to another account; `cloud sync`, `cloud remove` and `cloud status` in the CLI; the extension sends only changed credentials and shows each result.
+- [x] Stored credentials bound to their user, platform and field (`v2:` AES-GCM), with a one-way migration of existing rows.
+- [x] `doctor --check-accounts` signs in to Bluesky; a handle copied with "@" works; refusals carry the platform's own reason; platform errors carry no tokens.
 
 ### v3.8.3 — Safe Retries (December 2026)
 - [x] A publish that provably sent nothing is `Failed` and can be retried with the same request ID; threads on Mastodon, Bluesky and X continue from the part that stopped. Anything that may have been posted is still never resent.

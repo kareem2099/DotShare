@@ -45,7 +45,7 @@ MCP server · CLI · VS Code extension · free and open source
                               └── any edit = new preview   receipts + journal (retry-safe)
 ```
 
-**Latest release:** 3.8.3, *Safe Retries*: a failure that sent nothing can be retried, threads continue where they stopped, and each account can have a saved footer. [What's new](WHATS_NEW.md) · [Release](https://github.com/kareem2099/DotShare/releases/latest)
+**Latest release:** 3.8.4, *Failure Alerts*: an email when a scheduled post fails, saying why and what to do, and DotSuite checks a key before it replaces the one that works. [What's new](WHATS_NEW.md) · [Release](https://github.com/kareem2099/DotShare/releases/latest)
 
 ---
 

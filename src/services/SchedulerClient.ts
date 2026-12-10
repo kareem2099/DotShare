@@ -6,6 +6,19 @@ import { Logger } from '../utils/Logger';
 import FormData from 'form-data';
 import axios from 'axios';
 import { normalizeMastodonInstance } from '../platforms/mastodon';
+import { normalizeBlueskyIdentifier } from '../platforms/bluesky';
+import { createHash } from 'crypto';
+import { redactSensitiveText } from '../security/redaction';
+
+/** What happened to one platform's credential during a sync. */
+export interface CredentialSyncResult {
+    platform: SocialPlatform;
+    status: 'synced' | 'refused' | 'other_account' | 'failed';
+    account?: string;
+    message?: string;
+}
+
+export interface FailedPost { id: string; text_preview?: string; platforms?: string[]; scheduled_at?: string; last_error?: string; advice?: string }
 
 export const MASTODON_CONSENT_KEY = 'dotshare.cloudMastodonConsentGiven';
 
@@ -75,84 +88,86 @@ export class SchedulerClient {
     }
 
     /**
-     * Sync local credentials to the backend for non-OAuth platforms.
-     * This allows the cloud scheduler to access the keys without the user
-     * having to manually paste them into the dashboard.
+     * Sends saved credentials to DotSuite for cloud scheduling, after consent. Only
+     * credentials that changed since the last successful sync are sent; DotSuite signs
+     * in with each one and keeps the stored one if it's refused or for another account.
+     * X isn't synced: DotSuite reaches X through Connect on dotsuite.dev.
      */
-    public static async syncLocalCredentials(context: vscode.ExtensionContext, platforms: SocialPlatform[]): Promise<void> {
-        if (!context.globalState.get<boolean>('dotshare.cloudCredentialsConsentGiven', false)) return;
+    public static async syncLocalCredentials(context: vscode.ExtensionContext, platforms: SocialPlatform[], options: { replaceAccount?: SocialPlatform[]; connected?: string[] } = {}): Promise<CredentialSyncResult[]> {
+        if (!context.globalState.get<boolean>('dotshare.cloudCredentialsConsentGiven', false)) return [];
         if (new URL(this.getApiBaseUrl()).protocol !== 'https:') throw new Error('Credential sync requires HTTPS');
         const token = await DotShareAuth.getToken(context);
-        if (!token) return;
+        if (!token) return [];
 
-        const promises: Promise<void>[] = [];
-
+        const results: CredentialSyncResult[] = [];
         for (const platform of platforms) {
-            let credToken = '';
+            if (platform === 'mastodon' && context.globalState.get<boolean>(MASTODON_CONSENT_KEY) !== true) continue;
+            const credToken = await this.localCredential(context, platform);
+            if (!credToken) continue;
+            const sentKey = `dotshare.cloudSynced.${platform}`;
+            const digest = createHash('sha256').update(`${platform}\0${credToken}`).digest('hex');
+            const replace = options.replaceAccount?.includes(platform) === true;
+            // Unchanged since the last successful sync, and DotSuite still has it: nothing to send.
+            const stillThere = !options.connected || options.connected.includes(platform);
+            if (!replace && stillThere && await context.secrets.get(sentKey) === digest) continue;
 
-            // Get tokens from VS Code secure storage
-            if (platform === 'telegram') {
-                const bot = await context.secrets.get('telegramBot');
-                const chat = await context.secrets.get('telegramChat');
-                if (bot && chat) {
-                    credToken = `${bot}::${chat}`;
-                }
-            } else if (platform === 'devto') {
-                const key = await context.secrets.get('devtoApiKey');
-                if (key) credToken = key;
-            } else if (platform === 'bluesky') {
-                const id = await context.secrets.get('blueskyIdentifier');
-                const pw = await context.secrets.get('blueskyPassword');
-                if (id && pw) {
-                    credToken = `${id}::${pw}`; // assuming bluesky needs identifier::password
-                }
-
-            } else if (platform === 'mastodon') {
-                // Earlier consent never named Mastodon, so it needs its own.
-                if (context.globalState.get<boolean>(MASTODON_CONSENT_KEY) !== true) continue;
-                const instance = await context.secrets.get('mastodonInstance');
-                const mastodonToken = await context.secrets.get('mastodonToken');
-                if (instance && mastodonToken) {
-                    credToken = `${normalizeMastodonInstance(instance)}::${mastodonToken}`;
-                }
-            } else if (platform === 'linkedin') {
-                const token = await context.secrets.get('linkedinToken');
-                if (token) credToken = token;
-            } else if (platform === 'x') {
-                const accessToken = await context.secrets.get('xAccessToken');
-                const accessSecret = await context.secrets.get('xAccessSecret');
-                if (accessToken && accessSecret) {
-                    credToken = `${accessToken}::${accessSecret}`;
-                }
-            }
-
-            if (credToken) {
-                // Send it to the backend to encrypt and store
-                const req = secureFetch(`${this.getApiBaseUrl()}/v1/credentials`, {
+            try {
+                const res = await secureFetch(`${this.getApiBaseUrl()}/v1/credentials`, {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${token}`
-                    },
-                    body: JSON.stringify({
-                        platform: platform,
-                        token: credToken
-                    })
-                }).then(res => {
-                    if (res.ok) {
-                        Logger.info(`[SchedulerClient] Synced local credential for ${platform}`);
-                    } else {
-                        Logger.warn(`[SchedulerClient] Failed to sync local credential for ${platform}: ${res.status}`);
-                    }
-                }).catch(err => {
-                    Logger.error(`[SchedulerClient] Error syncing credential for ${platform}:`, err);
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                    body: JSON.stringify({ platform, token: credToken, source: 'extension', replace_account: replace }),
                 });
-
-                promises.push(req);
+                const body = await res.json().catch(() => undefined) as { account?: { name?: string }; error?: { message?: string } } | undefined;
+                if (res.ok) {
+                    await context.secrets.store(sentKey, digest);
+                    results.push({ platform, status: 'synced', account: body?.account?.name });
+                    Logger.info(`[SchedulerClient] DotSuite checked and saved the ${platform} credential`);
+                } else {
+                    const message = redactSensitiveText(body?.error?.message || `DotSuite answered ${res.status}`).slice(0, 300);
+                    const status = res.status === 409 ? 'other_account' : res.status === 422 ? 'refused' : 'failed';
+                    results.push({ platform, status, message });
+                    Logger.warn(`[SchedulerClient] The ${platform} credential wasn't saved: ${res.status}`);
+                }
+            } catch (err) {
+                results.push({ platform, status: 'failed', message: 'DotSuite could not be reached. Nothing was changed.' });
+                Logger.error(`[SchedulerClient] Error syncing credential for ${platform}:`, err);
             }
         }
+        return results;
+    }
 
-        await Promise.all(promises);
+    /** The value DotSuite stores for a platform, from VS Code's secret storage. */
+    private static async localCredential(context: vscode.ExtensionContext, platform: SocialPlatform): Promise<string | undefined> {
+        const both = async (a: string, b: string, join: (x: string, y: string) => string): Promise<string | undefined> => {
+            const [x, y] = [await context.secrets.get(a), await context.secrets.get(b)];
+            return x && y ? join(x, y) : undefined;
+        };
+        switch (platform) {
+            case 'telegram': return both('telegramBot', 'telegramChat', (bot, chat) => `${bot}::${chat}`);
+            case 'devto': return (await context.secrets.get('devtoApiKey')) || undefined;
+            case 'bluesky': return both('blueskyIdentifier', 'blueskyPassword', (id, pw) => `${normalizeBlueskyIdentifier(id)}::${pw}`);
+            case 'mastodon': return both('mastodonInstance', 'mastodonToken', (instance, t) => `${normalizeMastodonInstance(instance)}::${t}`);
+            case 'linkedin': return (await context.secrets.get('linkedinToken')) || undefined;
+            default: return undefined;
+        }
+    }
+
+    /** Recent failed cloud posts, with DotSuite's reason and advice. */
+    public static async getFailedPosts(context: vscode.ExtensionContext): Promise<FailedPost[]> {
+        const token = await DotShareAuth.getToken(context);
+        if (!token) return [];
+        try {
+            const res = await secureFetch(`${this.getApiBaseUrl()}/v1/posts?status=failed&limit=10`, {
+                method: 'GET',
+                headers: { 'Authorization': `Bearer ${token}`, 'X-Machine-Id': DotShareAuth.getHashedMachineId() },
+            });
+            if (!res.ok) return [];
+            const data = await res.json() as { posts?: FailedPost[] };
+            return (data.posts ?? []).filter(p => typeof p.id === 'string');
+        } catch (error) {
+            Logger.warn('[SchedulerClient] Could not read failed posts', error);
+            return [];
+        }
     }
 
     /**

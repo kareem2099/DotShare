@@ -6,6 +6,7 @@ import { Logger } from '../utils/Logger';
 import { redactSensitiveText } from '../security/redaction';
 import { AI_PROVIDERS, PLATFORM_SECRET_KEYS, credentialStatus, isPlatform, publicApiConfiguration } from '../security/credentials';
 import { normalizeMastodonInstance } from '../platforms/mastodon';
+import { normalizeBlueskyIdentifier } from '../platforms/bluesky';
 
 interface Message {
     command: string;
@@ -155,7 +156,7 @@ export class ConfigHandler {
     private async handleSaveBlueSkyCredentials(message: Message): Promise<void> {
         const identifier = message.blueskyIdentifier as string | undefined;
         const password = message.blueskyPassword as string | undefined;
-        await this.saveReplacement('blueskyIdentifier', identifier);
+        await this.saveReplacement('blueskyIdentifier', identifier === undefined ? identifier : normalizeBlueskyIdentifier(identifier));
         await this.saveReplacement('blueskyPassword', password);
         this.sendSuccess('BlueSky credentials saved!');
         await this.handleLoadConfiguration();
