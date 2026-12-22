@@ -45,7 +45,7 @@ MCP server · CLI · VS Code extension · free and open source
                               └── any edit = new preview   receipts + journal (retry-safe)
 ```
 
-**Latest release:** 3.8.5, *Any Agent*: the Publishing Library works with Claude Code, Cursor and Antigravity, saving a key in the sidebar says so, and saved key sets show only the last 4 characters. [What's new](WHATS_NEW.md) · [Release](https://github.com/kareem2099/DotShare/releases/latest)
+**Latest release:** 3.8.6, *Delivered*: LinkedIn videos show up as videos, sharing to Discord works from the VS Code sidebar, and DotShare says up front what can't be scheduled. [What's new](WHATS_NEW.md) · [Release](https://github.com/kareem2099/DotShare/releases/latest)
 
 ---
 
@@ -158,7 +158,7 @@ Upgrading an existing library? Stop active publications, run `dotshare-agent sec
 | 🐘 **Mastodon** | ✅ | ✅ | 4 | ✅ | Instance URL + access token |
 | 📱 **Telegram** | ✅ | — | 10 | ✅ | Bot token + chat ID |
 | 💬 **Discord** | ✅ | — | 10 | — | Webhook URL |
-| 👨‍💻 **Dev.to** | Articles | — | Cover image URL | ✅ | API key |
+| 👨‍💻 **Dev.to** | Articles | — | Cover image URL | — | API key |
 | ⚡ **GitHub Gist** | Snippets | — | — | — | GitHub sign-in |
 
 ---

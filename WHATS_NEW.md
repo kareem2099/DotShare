@@ -2,6 +2,16 @@
 
 ---
 
+## v3.8.6 — Delivered
+
+*December 22, 2026*
+
+- **LinkedIn videos show up as videos.** Members could see "Post cannot be displayed" instead of your video. DotShare now waits until LinkedIn has processed it, then posts.
+- **Discord works from the sidebar.** Share to your saved webhook, with images.
+- **No more scheduling that only looks like it worked.** Dev.to articles and threads can't be scheduled yet, and DotShare says so before anything is lost. Dev.to scheduling is planned for 3.9.0.
+
+---
+
 ## v3.8.5 — Any Agent
 
 *December 10, 2026*

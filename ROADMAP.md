@@ -1,6 +1,6 @@
 # 🗺️ DotShare Roadmap
 
-> **Current release:** VS Code extension `v3.8.5` · `dotshare-cli` `v3.2.5` (MCP server and CLI)\
+> **Current release:** VS Code extension `v3.8.6` · `dotshare-cli` `v3.2.6` (MCP server and CLI)\
 > **Next milestone:** `v3.9.0` — Calendar & Articles\
 > **Principle:** Everything that runs on the user's machine with their own accounts stays free and open source. Paid DotSuite plans cover what runs on DotSuite servers.\
 > **Companion:** [AI Release Copilot roadmap](docs/AI_RELEASE_COPILOT_ROADMAP.md)
@@ -16,6 +16,7 @@ v3.7.0       ████████████████████  Conne
 v3.8.x       ████████████████████  X through DotSuite, agent skill, safe retries, footers      ✅ Done
 v3.8.4       ████████████████████  Failure alerts: email, checked cloud credentials             ✅ Done
 v3.8.5       ████████████████████  Any agent: Library beyond Codex, clearer key saving          ✅ Done
+v3.8.6       ████████████████████  Delivered: LinkedIn video, Discord from the sidebar         ✅ Done
 ──────────────────────────────────────────────────────────────────────────────────────────────────────
 v3.9.0       ░░░░░░░░░░░░░░░░░░░░  Calendar & Articles: one calendar, stored article images      ⏳ Next
 v3.10.0      ░░░░░░░░░░░░░░░░░░░░  Conversations & Video: replies, YouTube, TikTok               🔵 Planned
@@ -119,6 +120,12 @@ Rules:
 ---
 
 ## ✅ Completed
+
+### v3.8.6 — Delivered (December 2026)
+- [x] LinkedIn videos are uploaded and posted as videos, once LinkedIn has processed them; the local file name is no longer sent.
+- [x] Sharing to Discord from the sidebar posts to the saved webhook.
+- [x] Dev.to scheduling is refused with a reason until `SCHEDULED_ARTICLES`; article and thread scheduling in the sidebar no longer report success.
+- [x] Core: scheduled LinkedIn videos, checked LinkedIn uploads, and Telegram text sent as written, so `<` no longer fails a post.
 
 ### v3.8.5 — Any Agent (December 2026)
 - [x] The Publishing Library finds DotShare in Codex, Claude Code, Cursor or Antigravity, and the config path setting takes TOML or JSON; `doctor` without `--client` checks the agent DotShare is set up for.

@@ -45,7 +45,7 @@ async function guarded(action: () => unknown | Promise<unknown>, okay?: (data: u
     }
 }
 
-export function createAgentServer(publisher = new AgentPublisher(), cloud = new AgentCloud(publisher.accounts), version = '3.2.5'): McpServer {
+export function createAgentServer(publisher = new AgentPublisher(), cloud = new AgentCloud(publisher.accounts), version = '3.2.6'): McpServer {
     const server = new McpServer({ name: 'dotshare', version }, { instructions: GUIDE });
     const drafts = new AgentDrafts(publisher);
     const templates = new AgentTemplates(publisher.accounts, drafts);
@@ -152,7 +152,7 @@ export function createAgentServer(publisher = new AgentPublisher(), cloud = new 
         return { platforms: connections.map(c => c.platform), connections };
     }));
     server.registerTool('schedule_post', {
-        title: 'Schedule a cloud post', description: 'Schedule only when the user explicitly requests it. Uses existing DotSuite dashboard connections, not local account IDs. Accepts a single post and public HTTPS image URLs. No cloud credential sync, threads, or local file uploads. Preserve requestId on retries.',
+        title: 'Schedule a cloud post', description: 'Schedule only when the user explicitly requests it. Uses existing DotSuite dashboard connections, not local account IDs. Accepts a single post and public HTTPS image URLs. Discord and Dev.to cannot be scheduled. No cloud credential sync, threads, or local file uploads. Preserve requestId on retries.',
         inputSchema: scheduleSchema, outputSchema, annotations: write,
     }, async input => guarded(() => cloud.schedule(input), data => (data as Awaited<ReturnType<AgentCloud['schedule']>>).operation.status === 'completed'));
     server.registerTool('list_scheduled_posts', {

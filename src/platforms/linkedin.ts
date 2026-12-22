@@ -1,5 +1,5 @@
 import { getPlatformHost, PublicationObserver, PublicationReceipt } from './runtime';
-import { POST_TIMEOUT_MS, failure, markNotSent } from './delivery';
+import { POST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, failure, markNotSent } from './delivery';
 import axios from 'axios';
 import { linkedinUploadUrl } from '../security/http';
 import * as fs from 'fs';
@@ -11,14 +11,12 @@ import * as path from 'path';
 
 interface LinkedInMediaAsset {
     status: string;
-    description: { text: string };
     media: string;
-    title: { text: string };
 }
 
 interface LinkedInShareContent {
     shareCommentary: { text: string };
-    shareMediaCategory: string;
+    shareMediaCategory: 'NONE' | 'IMAGE' | 'VIDEO';
     media?: LinkedInMediaAsset[];
 }
 
@@ -27,6 +25,41 @@ interface LinkedInPostBody {
     lifecycleState: string;
     specificContent: { 'com.linkedin.ugc.ShareContent': LinkedInShareContent };
     visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': string };
+}
+
+const VIDEO_EXTENSIONS = new Set(['.mp4', '.avi', '.mov']);
+const isVideoFile = (file: string) => VIDEO_EXTENSIONS.has(path.extname(file).toLowerCase());
+
+const VIDEO_POLL_INTERVAL_MS = 3_000;
+const VIDEO_PROCESSING_TIMEOUT_MS = 10 * 60 * 1000;
+
+/**
+ * Wait until LinkedIn has processed an uploaded video; a post made earlier may not be visible to members.
+ * A token that may not read the asset can't be waited on, so the post goes ahead without the check.
+ */
+async function waitForVideo(assetUrn: string, accessToken: string, fileName: string): Promise<void> {
+    const url = `https://api.linkedin.com/v2/assets/${encodeURIComponent(assetUrn.split(':').pop() || '')}`;
+    const deadline = Date.now() + VIDEO_PROCESSING_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+        let status: string | undefined;
+        try {
+            const response = await axios.get(url, {
+                headers: { 'Authorization': `Bearer ${accessToken}`, 'X-Restli-Protocol-Version': '2.0.0' },
+                timeout: POST_TIMEOUT_MS,
+            });
+            status = response.data?.recipes?.[0]?.status;
+        } catch (error) {
+            const code = axios.isAxiosError(error) ? error.response?.status : undefined;
+            if (code === 401 || code === 403 || code === 404) return;
+            // Anything else is temporary: ask again until the deadline.
+        }
+        if (status === 'AVAILABLE') return;
+        if (status === 'CLIENT_ERROR' || status === 'SERVER_ERROR') {
+            throw new Error(`LinkedIn could not process ${fileName}. Check its format, length and size.`);
+        }
+        await new Promise(resolve => setTimeout(resolve, VIDEO_POLL_INTERVAL_MS));
+    }
+    throw new Error(`LinkedIn is still processing ${fileName}, so nothing was posted. Try again later.`);
 }
 
 /** Post `text` as a comment on the member's own post, e.g. to keep a link out of the post body. */
@@ -83,14 +116,14 @@ export async function shareToLinkedIn(post: PostData, accessToken?: string, call
 
         // 2. Process and Upload Media directly to LinkedIn
         const mediaAssets: LinkedInMediaAsset[] = [];
-        
+        const hasVideo = post.media?.some(isVideoFile) ?? false;
+
         if (post.media && post.media.length > 0) {
+            if (hasVideo && post.media.length > 1) throw new Error('A LinkedIn post takes one video, or images, not both.');
             for (const filePath of post.media) {
                 if (fs.existsSync(filePath)) {
                     const fileContent = fs.readFileSync(filePath);
-                    const ext = path.extname(filePath).toLowerCase();
-                    const isVideo = ext === '.mp4' || ext === '.avi' || ext === '.mov';
-                    const recipe = isVideo ? 'urn:li:digitalmediaRecipe:feedshare-video' : 'urn:li:digitalmediaRecipe:feedshare-image';
+                    const recipe = hasVideo ? 'urn:li:digitalmediaRecipe:feedshare-video' : 'urn:li:digitalmediaRecipe:feedshare-image';
                     
                     // Register the upload with LinkedIn
                     const registerRes = await axios.post('https://api.linkedin.com/v2/assets?action=registerUpload', {
@@ -118,15 +151,13 @@ export async function shareToLinkedIn(post: PostData, accessToken?: string, call
                         headers: {
                             'Content-Type': 'application/octet-stream',
                             'Authorization': `Bearer ${accessToken}`
-                        }
+                        },
+                        timeout: UPLOAD_TIMEOUT_MS
                     });
+                    if (hasVideo) await waitForVideo(assetUrn, accessToken, path.basename(filePath));
 
-                    mediaAssets.push({
-                        status: 'READY',
-                        description: { text: path.basename(filePath) },
-                        media: assetUrn,
-                        title: { text: path.basename(filePath) }
-                    });
+                    // No title or description: LinkedIn puts them in the post's public link.
+                    mediaAssets.push({ status: 'READY', media: assetUrn });
                 } else {
                     throw new Error(`LinkedIn media file not found: ${path.basename(filePath)}`);
                 }
@@ -150,13 +181,8 @@ export async function shareToLinkedIn(post: PostData, accessToken?: string, call
 
         // Attach media if we uploaded any
         if (mediaAssets.length > 0) {
-            const hasVideo = mediaAssets.some(m => m.media.includes('video'));
-            const hasImage = mediaAssets.some(m => m.media.includes('image'));
-            
-            postBody.specificContent['com.linkedin.ugc.ShareContent'].shareMediaCategory = 
-                (hasVideo && hasImage) ? 'CAROUSEL' : 
-                hasVideo ? 'VIDEO' : 'IMAGE';
-                
+            // From the file, not the asset URN: LinkedIn names images and videos alike (urn:li:digitalmediaAsset:C5605…).
+            postBody.specificContent['com.linkedin.ugc.ShareContent'].shareMediaCategory = hasVideo ? 'VIDEO' : 'IMAGE';
             postBody.specificContent['com.linkedin.ugc.ShareContent'].media = mediaAssets;
         }
 

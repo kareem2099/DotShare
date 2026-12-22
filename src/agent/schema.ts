@@ -40,7 +40,7 @@ export const postSchema = z.object({
 export const publishSchema = postSchema.extend({ requestId: requestIdSchema });
 export const scheduleSchema = z.object({
     requestId: requestIdSchema,
-    platforms: z.array(platformSchema.exclude(['discord'])).min(1).max(6),
+    platforms: z.array(platformSchema.exclude(['discord', 'devto'])).min(1).max(5),
     text: z.string().min(1).max(100000),
     mediaUrls: z.array(z.url({ protocol: /^https$/ })).max(4).default([]),
     scheduledAt: z.iso.datetime({ offset: true }).describe('Future ISO 8601 timestamp with an explicit timezone or Z.'),

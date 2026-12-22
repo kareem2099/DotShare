@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.8.6] - 2026-12-22 — "Delivered"
+
+VS Code extension 3.8.6 and `dotshare-cli` 3.2.6. Posts that looked sent but weren't: LinkedIn videos, Discord from the sidebar, and Dev.to scheduling.
+
+### Fixed
+- **Sharing to Discord from the VS Code sidebar works.** It only answered "Discord sharing coming soon!". It now posts to your saved webhook, with images, and records the result in your history. The MCP server and CLI already did.
+- **Scheduling an article or a thread no longer looks like it worked.** The sidebar showed a green message and left the composer locked although nothing was scheduled. It now says so as an error.
+- **Videos on LinkedIn show up as videos.** DotShare uploaded the video but told LinkedIn the post was an image, so members could see "Post cannot be displayed" while signed-out visitors saw a still picture. It now sends the post as a video, waits until LinkedIn has processed the file, and says so without posting anything if LinkedIn can't process it.
+- **The file name of an image or video is no longer sent to LinkedIn** as its title, where it ended up in the post's public link.
+
+### Changed
+- **Dev.to can't be scheduled until 3.9.0, and DotShare says so.** A scheduled article has no title yet, so it was accepted and then always failed. `schedule_post`, the sidebar and DotSuite now refuse it right away, and the Schedule Article button is gone. Publishing articles now is unchanged.
+
 ## [3.8.5] - 2026-12-10 — "Any Agent"
 
 VS Code extension 3.8.5 and `dotshare-cli` 3.2.5. The Publishing Library works with whichever agent DotShare is set up for, and saving a key in the sidebar says so.

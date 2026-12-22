@@ -24,7 +24,7 @@ Restart or reconnect your MCP client after setup. In Codex, ask DotShare to list
 accounts, save a draft for one of them and prepare its preview. To review that draft
 in VS Code, follow the [Publishing Library guide](PUBLISHING_LIBRARY.md).
 
-You can also download the tarball and install it with `npm install -g ./dotshare-cli-3.2.5.tgz`. [GitHub release](https://github.com/kareem2099/DotShare/releases/tag/v3.8.5)
+You can also download the tarball and install it with `npm install -g ./dotshare-cli-3.2.6.tgz`. [GitHub release](https://github.com/kareem2099/DotShare/releases/tag/v3.8.6)
 
 To build and configure from source instead:
 
@@ -668,7 +668,7 @@ connection per platform. Retrying needs the same `requestId` and time.
 
 Scheduling requires a timezone and at least one minute of lead time. `schedule_post`
 supports one post with public HTTPS image URLs, without local file uploads, threads or
-account overrides. Discord cloud scheduling is unavailable. `DOTSUITE_API_URL` optionally
+account overrides. Discord and Dev.to can't be scheduled. `DOTSUITE_API_URL` optionally
 selects a compatible HTTPS backend. It cannot contain credentials/query parameters.
 
 ## Build and validate
