@@ -32,6 +32,7 @@ import { shareToTelegram } from '../platforms/telegram';
 
 import { shareToX } from '../platforms/x';
 
+import { shareToDiscord } from '../platforms/discord';
 import { shareToBlueSky } from '../platforms/bluesky';
 import { shareToMastodon } from '../platforms/mastodon';
 import { shareToDevTo } from '../platforms/devto';
@@ -136,12 +137,12 @@ export class PostHandler {
 
                 case 'scheduleBlog':
                     // Rust backend scheduler doesn't yet support blog metadata (title, tags, etc).
-                    this.sendSuccess('☁️ Blog scheduling (Dev.to) will be available in the next DotSuite Cloud update!');
+                    this.sendError("Dev.to articles can't be scheduled yet, so nothing was scheduled. Publish the article now instead.");
                     break;
 
                 case 'scheduleThread':
                     // Rust backend doesn't yet support multi-post thread scheduling.
-                    this.sendSuccess('☁️ Thread scheduling will be available in the next DotSuite Cloud update!');
+                    this.sendError("Threads can't be scheduled yet, so nothing was scheduled. Publish the thread now, or schedule a single post.");
                     break;
 
                 case 'readMarkdownFile':
@@ -828,6 +829,13 @@ export class PostHandler {
             return;
         }
 
+        const unschedulable = msg.platforms.filter(platform => PLATFORM_CONFIGS[platform]?.supportsScheduling === false);
+        if (unschedulable.length) {
+            const names = unschedulable.map(platform => PLATFORM_CONFIGS[platform].name).join(', ');
+            this.sendError(`${names} can't be scheduled yet, so nothing was scheduled. Publish there now instead.`);
+            return;
+        }
+
         // ── Auth Gate ─────────────────────────────────────────────────────────
         const token = await DotShareAuth.getToken(this.context);
         if (!token) {
@@ -1072,9 +1080,23 @@ export class PostHandler {
 
 
     private async shareToDiscordWithUpdate(post: PostData, postId: string | undefined): Promise<void> {
-        // TODO: implement Discord webhook sharing
-        Logger.info('[PostHandler] Discord sharing not yet implemented', { post, postId });
-        this.sendError('Discord sharing coming soon!');
+        try {
+            const webhookUrl = (await this.context.secrets.get('discordWebhook') || '').trim();
+            if (!webhookUrl) {
+                throw new Error('Discord webhook not configured. Go to Settings to add it.');
+            }
+
+            await shareToDiscord(webhookUrl, { text: post.text, media: post.media });
+
+            this.sendSuccess('Successfully posted to Discord!');
+            if (postId) this.historyService.recordShare(postId, 'discord', true);
+        } catch (error: unknown) {
+            const errorMessage = error instanceof Error ? error.message : String(error);
+            if (postId) this.historyService.recordShare(postId, 'discord', false, errorMessage);
+            throw new Error(`Error sharing to Discord: ${errorMessage}`);
+        } finally {
+            this.view.webview.postMessage({ command: 'shareComplete' });
+        }
     }
 
     private async shareToXWithUpdate(post: PostData, postId: string | undefined): Promise<void> {

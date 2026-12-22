@@ -40,6 +40,11 @@ it('schedules against existing cloud connections without syncing any local keys'
     expect(http.post.mock.calls[0][1]).toMatchObject({ text: 'Release shipped', platforms: ['x'], media_urls: ['https://cdn.example/image.png'], has_video: false });
     expect(JSON.stringify(result)).not.toContain('super_private');
 });
+it.each(['devto', 'discord'])('refuses to schedule %s without contacting DotSuite', async platform => {
+    await expect(cloud.schedule({ ...input(), platforms: ['x', platform] })).rejects.toThrow('platforms');
+    expect(http.get).not.toHaveBeenCalled();
+    expect(http.post).not.toHaveBeenCalled();
+});
 it('recovers schedules by requestId without creating a second post', async () => {
     const request = input();
     await cloud.schedule(request);

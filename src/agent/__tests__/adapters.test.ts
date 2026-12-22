@@ -41,7 +41,7 @@ beforeEach(() => {
         if (endpoint.endsWith('/api/v1/statuses')) return { data: { id: 'status-1', url: 'https://social.example/@me/status-1' } };
         if (endpoint.includes('discord.com')) return { data: { id: 'message-1', channel_id: 'channel-1', guild_id: 'guild-1' } };
         if (endpoint.includes('api.telegram.org')) return { data: { ok: true, result: { message_id: 123 } } };
-        if (endpoint.includes('registerUpload')) return { data: { value: { uploadMechanism: { 'com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest': { uploadUrl: 'https://uploads.linkedin.com/image' } }, asset: 'urn:li:digitalmediaAsset:image' } } };
+        if (endpoint.includes('registerUpload')) return { data: { value: { uploadMechanism: { 'com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest': { uploadUrl: 'https://uploads.linkedin.com/image' } }, asset: 'urn:li:digitalmediaAsset:C5522AQGTYER3k3ByHQ' } } };
         if (endpoint.endsWith('/ugcPosts')) return { headers: { 'x-restli-id': 'urn:li:share:123' }, data: {} };
         if (endpoint.endsWith('dev.to/api/articles')) return { data: { id: 123, url: 'https://dev.to/me/article' } };
         throw new Error(`Unexpected request ${endpoint}`);

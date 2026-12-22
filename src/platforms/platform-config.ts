@@ -156,7 +156,7 @@ export const PLATFORM_CONFIGS: Record<string, PlatformConfig> = {
         supportsThreads:  false,
         supportsMedia:    true,
         maxMediaCount:    50,
-        supportsScheduling: true,
+        supportsScheduling: false, // An article needs a title, which scheduled posts don't carry yet
         workspaceType:    'blogs',
         charCountMethod:  'standard',
         authType:         'api_key',

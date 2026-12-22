@@ -22,7 +22,7 @@ DotSuite in one of three ways, all done by the user:
 | Platform | How |
 |---|---|
 | X, LinkedIn | Connect on dotsuite.dev |
-| Bluesky, Mastodon, Telegram, Dev.to, LinkedIn | `dotshare-agent cloud sync <account>` in their terminal, or saving the account in the VS Code extension and opening scheduling |
+| Bluesky, Mastodon, Telegram, LinkedIn | `dotshare-agent cloud sync <account>` in their terminal, or saving the account in the VS Code extension and opening scheduling |
 
 DotSuite signs in with a synced credential before keeping it, and keeps the old one if
 the new one is refused or belongs to another account. **Never run `cloud sync` or
