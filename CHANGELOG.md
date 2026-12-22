@@ -7,9 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.8.7] - 2026-12-22 — "In Motion"
+
+VS Code extension 3.8.7 and `dotshare-cli` 3.2.7. Videos on Bluesky and from the sidebar, and attachments that are really there when you press Share.
+
 ### Added
 - **Videos on Bluesky**, up to 95 MB (MP4 or MOV), one per post, from the sidebar, MCP server and CLI. DotShare waits until Bluesky has processed the video, so if Bluesky refuses it, nothing is posted and the error says why.
 - **A 🎬 Video button in the sidebar** for posts and threads. The video is read from your computer and sent straight to the platform.
+- **Reconnect for LinkedIn**, so an expired sign-in can be renewed without disconnecting first.
 
 ### Fixed
 - **A post never goes out without the image you attached.** The sidebar showed a file as attached before it was, and even when adding it failed. Share now waits for it, and a file that fails is taken off the post with the reason.
@@ -24,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Removing a post from the middle of a thread keeps text and media on the right posts.**
 - **Large files have time to upload on slow connections**: the time allowed now grows with the file. Mastodon gets up to 10 minutes to process a video, not one.
 - **Sign-in comes back to the right editor on Linux.** When another app, such as Antigravity, owns `vscode://` links, DotShare says so before opening the browser and can make VS Code the one that opens them.
-- **An expired LinkedIn sign-in can be renewed with Reconnect**, without disconnecting first, and the gear in the composer opens your accounts and keys.
+- **The gear in the composer opens your accounts and keys** instead of "coming soon".
 - **Posting works on slow connections.** Each connection attempt had a quarter of a second to open, so a brief slowdown failed the post. When a platform really can't be reached, the message says so plainly.
 - **Limits match the platforms**, so preview catches what would fail: 5 MB images on X, 5 MB images and GIFs on X through DotSuite, each Mastodon server's own sizes, and GIFs where DotShare doesn't support them. Bluesky images can now be 2 MB.
 

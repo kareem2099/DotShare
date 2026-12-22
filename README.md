@@ -45,7 +45,7 @@ MCP server · CLI · VS Code extension · free and open source
                               └── any edit = new preview   receipts + journal (retry-safe)
 ```
 
-**Latest release:** 3.8.6, *Delivered*: LinkedIn videos show up as videos, sharing to Discord works from the VS Code sidebar, and DotShare says up front what can't be scheduled. [What's new](WHATS_NEW.md) · [Release](https://github.com/kareem2099/DotShare/releases/latest)
+**Latest release:** 3.8.7, *In Motion*: videos on Bluesky and from the VS Code sidebar, attachments that are always there when you share, and posting that works on slow connections. [What's new](WHATS_NEW.md) · [Release](https://github.com/kareem2099/DotShare/releases/latest)
 
 ---
 
@@ -124,7 +124,7 @@ Upgrading an existing library? Stop active publications, run `dotshare-agent sec
 - Known secret patterns (API keys, tokens, private keys) are redacted from code excerpts before they reach an AI provider.
 
 ### 🧵 Thread composer
-- Build threads for **X, Bluesky and Mastodon**, with a character counter per post and up to **4 images per post**.
+- Build threads for **X, Bluesky and Mastodon**, with a character counter per post and up to **4 images or one video per post**.
 - Long single posts are split into numbered threads automatically.
 - **X Premium** mode for posts up to 25,000 characters.
 
@@ -150,16 +150,16 @@ Upgrading an existing library? Stop active publications, run `dotshare-agent sec
 
 ## 🌐 Supported Platforms
 
-| Platform | Posts | Threads | Images | Cloud scheduling | Sign-in |
-|---|:---:|:---:|:---:|:---:|---|
-| 🔗 **LinkedIn** | ✅ | — | 1 | ✅ | OAuth or access token |
-| 𝕏 **X (Twitter)** | ✅ | ✅ | 4 | ✅ | OAuth |
-| 🦋 **Bluesky** | ✅ | ✅ | 4 | ✅ | Handle + app password |
-| 🐘 **Mastodon** | ✅ | ✅ | 4 | ✅ | Instance URL + access token |
-| 📱 **Telegram** | ✅ | — | 10 | ✅ | Bot token + chat ID |
-| 💬 **Discord** | ✅ | — | 10 | — | Webhook URL |
-| 👨‍💻 **Dev.to** | Articles | — | Cover image URL | — | API key |
-| ⚡ **GitHub Gist** | Snippets | — | — | — | GitHub sign-in |
+| Platform | Posts | Threads | Images | Video | Cloud scheduling | Sign-in |
+|---|:---:|:---:|:---:|:---:|:---:|---|
+| 🔗 **LinkedIn** | ✅ | — | 1 | ✅ | ✅ | OAuth or access token |
+| 𝕏 **X (Twitter)** | ✅ | ✅ | 4 | With your own X token | ✅ | OAuth |
+| 🦋 **Bluesky** | ✅ | ✅ | 4 | ✅ | ✅ | Handle + app password |
+| 🐘 **Mastodon** | ✅ | ✅ | 4 | ✅ | ✅ | Instance URL + access token |
+| 📱 **Telegram** | ✅ | — | 10 | ✅ | ✅ | Bot token + chat ID |
+| 💬 **Discord** | ✅ | — | 10 | ✅ | — | Webhook URL |
+| 👨‍💻 **Dev.to** | Articles | — | Cover image URL | — | — | API key |
+| ⚡ **GitHub Gist** | Snippets | — | — | — | — | GitHub sign-in |
 
 ---
 
