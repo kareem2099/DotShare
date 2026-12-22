@@ -2,6 +2,20 @@
 
 ---
 
+## v3.8.7 — In Motion
+
+*December 22, 2026*
+
+- **Post videos to Bluesky, and attach videos in VS Code.** The new 🎬 Video button works for posts and threads, and the file goes straight from your computer to the platform.
+- **What you attach is what gets posted.** Share waits until your files are ready, shows them, and tells you if one can't be added. CodeSnaps, dropped images and transparent PNGs arrive as they should.
+- **Nothing is lost when a post fails.** Your text and files stay in place to try again, and drafts now keep images, videos and thread posts.
+- **Works on slow connections.** A brief slowdown used to fail a post. Large files also get more time to upload.
+- **No DotSuite sign-in needed to post an image.** Only Dev.to articles, scheduled posts and X through DotSuite upload it there.
+- **Several Telegram files go out as one album.**
+- **Easier sign-in.** Reconnect renews an expired LinkedIn sign-in, and on Linux DotShare notices when another app would catch it.
+
+---
+
 ## v3.8.6 — Delivered
 
 *December 22, 2026*

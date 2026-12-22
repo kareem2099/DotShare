@@ -86,4 +86,10 @@ jobs:
 
       - name: Publish server to MCP Registry
         if: steps.existing.outputs.found == '0'
-        run: ./mcp-publisher publish
+        run: |
+          set -euo pipefail
+          # The version may have been published by hand while this waited for npm.
+          if ! ./mcp-publisher publish 2>&1 | tee publish.log; then
+            grep -q "cannot publish duplicate version" publish.log || exit 1
+            echo "Version ${{ steps.version.outputs.version }} is already published."
+          fi

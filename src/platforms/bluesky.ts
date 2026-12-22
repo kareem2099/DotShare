@@ -3,8 +3,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Logger } from '../utils/Logger';
 import { PublicationObserver, PublicationReceipt } from './runtime';
-import { POST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, beforePublishing, failure } from './delivery';
+import { POST_TIMEOUT_MS, uploadTimeout, beforePublishing, failure } from './delivery';
 import { rememberSecret } from '../security/redaction';
+import { randomUUID } from 'crypto';
+import { assertMedia, hasVideoExtension, videoDimensions } from './media';
 
 export interface BlueSkyPostData {
     text: string | string[];  // string[] = pre-split thread chunks from UI
@@ -153,12 +155,71 @@ async function uploadBlobToBluesky(filePath: string, accessJwt: string): Promise
                 Authorization: `Bearer ${accessJwt}`,
                 'Content-Type': mimeType,
             },
-            timeout: UPLOAD_TIMEOUT_MS,
+            timeout: uploadTimeout(fileBuffer.length),
         }
     );
 
     Logger.info(`BlueSky: blob uploaded for ${path.basename(filePath)}`);
     return response.data.blob as BlobRef;
+}
+
+const VIDEO_SERVICE = 'https://video.bsky.app/xrpc';
+const VIDEO_POLL_INTERVAL_MS = 2_000;
+const VIDEO_PROCESSING_TIMEOUT_MS = 10 * 60 * 1000;
+
+interface VideoJob { jobId?: string; state?: string; blob?: BlobRef; error?: string; message?: string }
+/** The service returns the job itself or inside `jobStatus`. */
+const videoJob = (data: unknown): VideoJob => ((data as { jobStatus?: VideoJob })?.jobStatus ?? data ?? {}) as VideoJob;
+
+/**
+ * Sends a video to Bluesky's video service and waits until it is processed, so the post
+ * never shows a missing video. The service saves the result on the account's own server
+ * (PDS), which is why it needs a short-lived token made for that server.
+ */
+async function uploadVideoToBluesky(filePath: string, session: BlueskySession): Promise<BlobRef> {
+    if (!session.pdsHost) throw new Error("Bluesky didn't say which server hosts this account, so the video can't be uploaded.");
+    const auth = await axios.get('https://bsky.social/xrpc/com.atproto.server.getServiceAuth', {
+        params: { aud: `did:web:${session.pdsHost}`, lxm: 'com.atproto.repo.uploadBlob', exp: Math.floor(Date.now() / 1000) + 30 * 60 },
+        headers: { Authorization: `Bearer ${session.accessJwt}` },
+        timeout: POST_TIMEOUT_MS,
+    });
+    const token = auth.data?.token;
+    if (typeof token !== 'string' || !token) throw new Error('Bluesky returned no upload token for the video.');
+    rememberSecret(token);
+
+    const extension = path.extname(filePath).toLowerCase();
+    const bytes = fs.readFileSync(filePath);
+    const uploaded = await axios.post(`${VIDEO_SERVICE}/app.bsky.video.uploadVideo`, bytes, {
+        // A random name: the local file name stays on this computer.
+        params: { did: session.did, name: `${randomUUID()}${extension}` },
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': extension === '.mov' ? 'video/quicktime' : 'video/mp4' },
+        timeout: uploadTimeout(bytes.length), maxBodyLength: Infinity, maxRedirects: 0,
+        // 409: this video was uploaded before; the answer names the finished job.
+        validateStatus: status => (status >= 200 && status < 300) || status === 409,
+    });
+    let job = videoJob(uploaded.data);
+    const jobId = job.jobId;
+    const deadline = Date.now() + VIDEO_PROCESSING_TIMEOUT_MS;
+    while (!job.blob) {
+        if (job.state === 'JOB_STATE_FAILED' || !jobId) throw new Error(`Bluesky could not process the video: ${job.message || job.error || 'no reason given'}`);
+        if (Date.now() > deadline) throw new Error('Bluesky is still processing the video, so nothing was posted. Try again later.');
+        await new Promise(resolve => setTimeout(resolve, VIDEO_POLL_INTERVAL_MS));
+        try {
+            job = videoJob((await axios.get(`${VIDEO_SERVICE}/app.bsky.video.getJobStatus`, { params: { jobId }, timeout: POST_TIMEOUT_MS })).data);
+        } catch (error) {
+            const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+            if (status !== undefined && status < 500 && status !== 429) throw error;
+            // Anything else is temporary: ask again until the deadline.
+        }
+    }
+    Logger.info('BlueSky: video processed');
+    return job.blob;
+}
+
+/** Bluesky's own reason for a failed upload, e.g. an unconfirmed email address. */
+function uploadReason(error: unknown): string {
+    const data = (error as { response?: { data?: { message?: string; error?: string } } }).response?.data;
+    return data?.message || data?.error || (error instanceof Error ? error.message : String(error));
 }
 
 export async function shareToBlueSky(identifier: string, password: string, postData: BlueSkyPostData, onPublished?: PublicationObserver): Promise<string> {
@@ -201,10 +262,20 @@ export async function shareToBlueSky(identifier: string, password: string, postD
             
             // 1. Upload media for THIS post, and resolve mentions; nothing is posted yet.
             const imageBlobs: BlobRef[] = [];
+            let video: { blob: BlobRef; aspectRatio?: { width: number; height: number } } | undefined;
             const facets = await beforePublishing(async () => {
                 if (currentPost.media && currentPost.media.length > 0) {
                     if (currentPost.media.length > 4) throw new Error('Bluesky supports at most 4 images per post.');
+                    assertMedia('bluesky', currentPost.media);
                     for (const filePath of currentPost.media) {
+                        if (hasVideoExtension(filePath)) {
+                            try {
+                                video = { blob: await uploadVideoToBluesky(filePath, session), aspectRatio: videoDimensions(filePath) };
+                            } catch (uploadErr) {
+                                throw failure(`Bluesky video upload failed: ${uploadReason(uploadErr)}`, uploadErr);
+                            }
+                            continue;
+                        }
                         try {
                             imageBlobs.push(await uploadBlobToBluesky(filePath, session.accessJwt));
                         } catch (uploadErr) {
@@ -232,6 +303,14 @@ export async function shareToBlueSky(identifier: string, password: string, postD
                         image: blob,
                         alt: ''
                     }))
+                };
+            }
+
+            if (video) {
+                record.embed = {
+                    $type: 'app.bsky.embed.video',
+                    video: video.blob,
+                    ...(video.aspectRatio && { aspectRatio: video.aspectRatio }),
                 };
             }
 
@@ -281,7 +360,21 @@ export function normalizeBlueskyIdentifier(value: string): string {
     return trimmed.startsWith('@') ? trimmed.slice(1) : trimmed;
 }
 
-export async function authenticateBlueSky(identifier: string, password: string): Promise<{ accessJwt: string, refreshJwt: string, did: string }> {
+export interface BlueskySession {
+    accessJwt: string;
+    refreshJwt: string;
+    did: string;
+    /** Host of the server that stores the account (its PDS), when Bluesky names it. */
+    pdsHost?: string;
+}
+
+function pdsHost(didDoc: unknown): string | undefined {
+    const services = (didDoc as { service?: Array<{ id?: string; serviceEndpoint?: unknown }> } | undefined)?.service;
+    const endpoint = Array.isArray(services) ? services.find(service => service?.id?.endsWith('#atproto_pds'))?.serviceEndpoint : undefined;
+    try { return typeof endpoint === 'string' ? new URL(endpoint).hostname : undefined; } catch { return undefined; }
+}
+
+export async function authenticateBlueSky(identifier: string, password: string): Promise<BlueskySession> {
     try {
         const response = await axios.post('https://bsky.social/xrpc/com.atproto.server.createSession', {
             identifier: normalizeBlueskyIdentifier(identifier),
@@ -293,7 +386,8 @@ export async function authenticateBlueSky(identifier: string, password: string):
         return {
             accessJwt: response.data.accessJwt,
             refreshJwt: response.data.refreshJwt,
-            did: response.data.did
+            did: response.data.did,
+            pdsHost: pdsHost(response.data.didDoc),
         };
     } catch (error: unknown) {
         const errorMessage = error instanceof Error ? error.message : String(error);

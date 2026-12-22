@@ -1,6 +1,5 @@
 import * as vscode from 'vscode';
 import { formatXCharge, isXViaDotSuite, publishXViaDotSuite } from '../services/XViaDotSuite';
-import { DOTSUITE_WEB_URL } from '../constants';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -39,6 +38,9 @@ import { shareToDevTo } from '../platforms/devto';
 
 import { parseFrontMatter } from '../utils/frontmatter-parser';
 import { resolveThreadMedia } from '../utils/thread-media';
+import { connectionProblem, failure } from '../platforms/delivery';
+import { openDotSuiteLogin } from '../utils/editor-link';
+import { IMAGE_TYPES, assertMedia, hasVideoExtension } from '../platforms/media';
 import { validateDevTo } from '../utils/blog-validator';
 import { DraftsService } from '../services/DraftsService';
 import { fetchDevToArticles, updateDevToArticle } from '../platforms/devto';
@@ -57,7 +59,7 @@ export class PostHandler {
         private context: vscode.ExtensionContext,
         private historyService: HistoryService,
         private analyticsService: AnalyticsService,
-        _mediaService: MediaService,
+        private mediaService: MediaService,
         private draftsService: DraftsService
     ) { }
 
@@ -836,6 +838,11 @@ export class PostHandler {
             return;
         }
 
+        if (msg.mediaFilePaths?.some(hasVideoExtension)) {
+            this.sendError("Videos can't be scheduled yet, so nothing was scheduled. Share the video now instead.");
+            return;
+        }
+
         // ── Auth Gate ─────────────────────────────────────────────────────────
         const token = await DotShareAuth.getToken(this.context);
         if (!token) {
@@ -843,14 +850,11 @@ export class PostHandler {
             this.view.webview.postMessage({
                 command: 'status',
                 status: '🔑 You need to connect to DotSuite Cloud first. Opening login page…',
-                type: 'warning'
+                type: 'warning', unlock: true
             });
 
             // Open the DotSuite web app login page with VS Code intent
-            const BASE_URL = DOTSUITE_WEB_URL;
-            const scheme = vscode.env.uriScheme;
-            const DOTSUITE_LOGIN_URL = `${BASE_URL}/en/login?intent=vscode&scheme=${scheme}`;
-            await vscode.env.openExternal(vscode.Uri.parse(DOTSUITE_LOGIN_URL));
+            await openDotSuiteLogin();
 
             // Note: Scheduling will resume after the user logs in and the extension URI handler catches the token
             return;
@@ -864,7 +868,21 @@ export class PostHandler {
             scheduledTimeLocal = withLocalOffset(scheduledTimeLocal);
         }
 
-        const postData = { text: msg.postText.trim(), media: msg.mediaFilePaths || [] };
+        // DotSuite publishes the post later, so it needs the images as links.
+        const media: string[] = [];
+        for (const file of msg.mediaFilePaths || []) {
+            if (/^https:\/\//i.test(file)) { media.push(file); continue; }
+            const type = IMAGE_TYPES[path.extname(file).toLowerCase()];
+            const upload = !fs.existsSync(file) ? { success: false, message: 'the file is gone' }
+                : !type ? { success: false, message: 'only PNG, JPEG, WebP and GIF images can be scheduled' }
+                : await SchedulerClient.uploadMediaBase64(this.context, path.basename(file), fs.readFileSync(file).toString('base64'), type);
+            if (!upload.success || !('url' in upload) || !upload.url) {
+                this.sendError(`Nothing was scheduled: ${path.basename(file)} couldn't be uploaded (${upload.message || 'no reason given'}).`);
+                return;
+            }
+            media.push(upload.url);
+        }
+        const postData = { text: msg.postText.trim(), media };
 
         const result = await SchedulerClient.schedulePost(
             this.context,
@@ -875,6 +893,7 @@ export class PostHandler {
 
         if (result.success) {
             this.sendSuccess('Post scheduled successfully in the Cloud! ☁️');
+            await this.composerDone(msg.mediaFilePaths);
             await this.handleLoadScheduledPosts();
         } else {
             if (result.errorCode === 'MISSING_OAUTH_CREDENTIALS') {
@@ -884,10 +903,7 @@ export class PostHandler {
                     action
                 ).then(selection => {
                     if (selection === action) {
-                        const BASE_URL = DOTSUITE_WEB_URL;
-                        const scheme = vscode.env.uriScheme;
-                        const DOTSUITE_LOGIN_URL = `${BASE_URL}/en/login?intent=vscode&scheme=${scheme}`;
-                        vscode.env.openExternal(vscode.Uri.parse(DOTSUITE_LOGIN_URL));
+                        void openDotSuiteLogin();
                     }
                 });
                 // Send specific missing platforms message to webview toast
@@ -978,7 +994,7 @@ export class PostHandler {
             type: 'info'
         });
 
-        const postData: PostData = { text: postText, media: msg.mediaFilePaths || history[0]?.postData?.media || [] };
+        const postData: PostData = { text: postText, media: msg.mediaFilePaths || [] };
 
         const blogMessage = {
             ...message,
@@ -1020,7 +1036,7 @@ export class PostHandler {
             this.view.webview.postMessage({
                 command: 'status',
                 status: `Published to ${successCount}/${platforms.length} platforms. Failed: ${errors.join(', ')}`,
-                type: 'warning'
+                type: 'warning', unlock: true
             });
         }
     }
@@ -1045,7 +1061,7 @@ export class PostHandler {
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             if (postId) this.historyService.recordShare(postId, 'linkedin', false, errorMessage);
-            throw new Error(`Error sharing to LinkedIn: ${errorMessage}`);
+            throw failure(`Error sharing to LinkedIn: ${errorMessage}`, error);
         }
     }
 
@@ -1073,7 +1089,7 @@ export class PostHandler {
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             if (postId) this.historyService.recordShare(postId, 'telegram', false, errorMessage);
-            throw new Error(`Error sharing to Telegram: ${errorMessage}`);
+            throw failure(`Error sharing to Telegram: ${errorMessage}`, error);
         }
     }
 
@@ -1093,9 +1109,7 @@ export class PostHandler {
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             if (postId) this.historyService.recordShare(postId, 'discord', false, errorMessage);
-            throw new Error(`Error sharing to Discord: ${errorMessage}`);
-        } finally {
-            this.view.webview.postMessage({ command: 'shareComplete' });
+            throw failure(`Error sharing to Discord: ${errorMessage}`, error);
         }
     }
 
@@ -1117,9 +1131,7 @@ export class PostHandler {
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             if (postId) this.historyService.recordShare(postId, 'x', false, errorMessage);
-            throw new Error(`Error sharing to X: ${errorMessage}`);
-        } finally {
-            this.view.webview.postMessage({ command: 'shareComplete' });
+            throw failure(`Error sharing to X: ${errorMessage}`, error);
         }
     }
 
@@ -1140,9 +1152,7 @@ export class PostHandler {
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             if (postId) this.historyService.recordShare(postId, 'bluesky', false, errorMessage);
-            throw new Error(`Error sharing to Bluesky: ${errorMessage}`);
-        } finally {
-            this.view.webview.postMessage({ command: 'shareComplete' });
+            throw failure(`Error sharing to Bluesky: ${errorMessage}`, error);
         }
     }
 
@@ -1162,9 +1172,7 @@ export class PostHandler {
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             if (postId) this.historyService.recordShare(postId, 'mastodon', false, errorMessage);
-            throw new Error(`Error sharing to Mastodon: ${errorMessage}`);
-        } finally {
-            this.view.webview.postMessage({ command: 'shareComplete' });
+            throw failure(`Error sharing to Mastodon: ${errorMessage}`, error);
         }
     }
 
@@ -1228,7 +1236,7 @@ export class PostHandler {
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             if (postId) this.historyService.recordShare(postId, 'devto', false, errorMessage);
-            throw new Error(`Error sharing to Dev.to: ${errorMessage}`);
+            throw failure(`Error sharing to Dev.to: ${errorMessage}`, error);
         }
     }
 
@@ -1251,9 +1259,20 @@ export class PostHandler {
 
         let successCount = 0;
         const errors: string[] = [];
+        const tempMediaPaths: string[] = [];
+        // Attached images are HTTPS URLs; every platform but Dev.to needs them as files.
+        let localMedia: string[] | undefined;
+        const shared = post;
 
         for (const platform of platforms) {
             try {
+                if (platform !== 'devto' && shared.media?.length) {
+                    localMedia ??= await resolveThreadMedia(shared.media, tempMediaPaths);
+                    assertMedia(platform, localMedia);
+                    post = { ...shared, media: localMedia };
+                } else {
+                    post = shared;
+                }
                 switch (platform) {
                     case 'linkedin':
                         await this.shareToLinkedInWithUpdate(post, undefined, postId);
@@ -1293,7 +1312,11 @@ export class PostHandler {
                 successCount++;
             } catch (error: unknown) {
                 const errorMessage = error instanceof Error ? error.message : String(error);
-                errors.push(`${platform}: ${errorMessage}`);
+                // A thread that stopped partway did post something; its message says how much.
+                const offline = /already published/.test(errorMessage) ? undefined : connectionProblem(error);
+                errors.push(offline
+                    ? `${PLATFORM_CONFIGS[platform]?.name ?? platform} couldn't be reached: ${offline}. Nothing was posted; check your internet connection and share again.`
+                    : `${platform}: ${errorMessage}`);
                 Logger.error(`[PostHandler] Error sharing to ${platform}:`, error);
                 if (postId) {
                     this.historyService.recordShare(
@@ -1306,17 +1329,32 @@ export class PostHandler {
             }
         }
 
+        for (const tempPath of tempMediaPaths) {
+            try { fs.unlinkSync(tempPath); } catch { /* The system cleans its temp folder. */ }
+        }
+
         if (successCount === platforms.length) {
             this.sendSuccess(`Successfully shared to all ${platforms.length} platform(s)!`);
+            await this.composerDone(shared.media);
         } else if (successCount > 0) {
             this.view.webview.postMessage({
                 command: 'status',
                 status: `Shared to ${successCount}/${platforms.length} platform(s). Errors: ${errors.join(' | ')}`,
-                type: 'warning'
+                type: 'warning', unlock: true
             });
         } else {
             this.sendError(`Failed to share to any platforms. ${errors.join(' | ')}`);
         }
+    }
+
+    /** Clears the composer after a post went out, and deletes DotShare's copies of its files unless a draft uses them. */
+    private async composerDone(files: string[] = []): Promise<void> {
+        this.view.webview.postMessage({ command: 'shareComplete' });
+        const kept = new Set(this.draftsService.getDrafts().flatMap(draft => {
+            const data = draft.data as PostData;
+            return [...(data.media || []), ...(data.posts || []).flatMap(post => post.media || [])];
+        }));
+        await this.mediaService.discard(files.filter(file => !kept.has(file)));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -1331,13 +1369,11 @@ export class PostHandler {
         const platformConfig = PLATFORM_CONFIGS[platform];
         if (!platformConfig || !platformConfig.supportsThreads) {
             this.sendError(`Thread posting is not supported for "${platform}"`);
-            this.view.webview.postMessage({ command: 'shareComplete' });
             return;
         }
 
         if (!posts || posts.length === 0) {
             this.sendError('No posts provided for thread');
-            this.view.webview.postMessage({ command: 'shareComplete' });
             return;
         }
 
@@ -1369,6 +1405,7 @@ export class PostHandler {
                     postMedia = [tempPath];
                 }
 
+                if (postMedia) assertMedia(platform, postMedia);
                 processedPosts.push({
                     text: currentPost.text,
                     media: postMedia
@@ -1390,11 +1427,9 @@ export class PostHandler {
 
                 if (!identifier || !password) {
                     this.sendError('BlueSky credentials not configured. Go to Settings to add them.');
-                    this.view.webview.postMessage({ command: 'shareComplete' });
                     return;
                 }
 
-                // Images come compressed and optimized from the frontend (Webview Canvas)
                 await shareToBlueSky(identifier, password, { text: '', posts: processedPosts });
 
             } else if (platform === 'mastodon') {
@@ -1403,7 +1438,6 @@ export class PostHandler {
 
                 if (!instance || !token) {
                     this.sendError('Mastodon credentials not configured. Go to Settings to add them.');
-                    this.view.webview.postMessage({ command: 'shareComplete' });
                     return;
                 }
 
@@ -1411,12 +1445,11 @@ export class PostHandler {
             }
 
             this.sendSuccess(`Thread shared to ${platformConfig.name}!`);
-            this.view.webview.postMessage({ command: 'shareComplete' });
+            await this.composerDone(posts.flatMap(post => post.mediaFilePaths || []));
 
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             this.sendError(`Thread sharing failed: ${errorMessage}`);
-            this.view.webview.postMessage({ command: 'shareComplete' });
         } finally {
             // Cleanup all temp files
             for (const tempPath of tempMediaPaths) {
@@ -1452,14 +1485,14 @@ export class PostHandler {
             const updated = this.draftsService.updateDraft(existingId, draft);
             if (updated) {
                 this.sendInfo('Draft updated!');
-                this.view.webview.postMessage({ command: 'draftLoaded', draft: updated });
+                this.view.webview.postMessage({ command: 'draftSaved', draftId: updated.id });
             } else {
                 this.sendError('Draft not found for update.');
             }
         } else {
             const saved = this.draftsService.saveDraft(draft);
             this.sendInfo('Draft saved locally!');
-            this.view.webview.postMessage({ command: 'draftLoaded', draft: saved });
+            this.view.webview.postMessage({ command: 'draftSaved', draftId: saved.id });
         }
 
         await this.handleListLocalDrafts();
@@ -1477,7 +1510,7 @@ export class PostHandler {
         const updated = this.draftsService.updateDraft(draftId, updates);
         if (updated) {
             this.sendInfo('Draft updated!');
-            this.view.webview.postMessage({ command: 'draftLoaded', draft: updated });
+            this.view.webview.postMessage({ command: 'draftSaved', draftId: updated.id });
             await this.handleListLocalDrafts();
         } else {
             this.sendError('Draft not found.');

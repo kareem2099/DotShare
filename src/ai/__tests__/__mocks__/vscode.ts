@@ -44,7 +44,9 @@ export const ViewColumn = {
 };
 
 export const env = {
-    openExternal: jest.fn()
+    openExternal: jest.fn(),
+    uriScheme: 'vscode',
+    appName: 'Visual Studio Code'
 };
 
 export default {

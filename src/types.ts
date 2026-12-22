@@ -28,6 +28,8 @@ export interface DeepSeekModelsResponse {
 export interface PostData {
     text: string;
     media?: string[];
+    /** The parts of a thread, in a saved draft. */
+    posts?: Array<{ text: string; media?: string[] }>;
 }
 
 export interface MediaFile {

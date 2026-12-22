@@ -136,6 +136,7 @@ export async function shareToX(
     tweetData: TweetData,
     options?: { tokenProvider?: () => Promise<string>; onPublished?: PublicationObserver }
 ): Promise<string> {
+    let published = 0;
     try {
         const accessToken = await beforePublishing(async () => {
             const token = await (options?.tokenProvider ? options.tokenProvider() : TokenManager.getValidToken('x'));
@@ -165,6 +166,7 @@ export async function shareToX(
         }
 
         const done = tweetData.alreadyPosted || [];
+        published = done.length;
         let firstTweetId = done[0]?.id || '';
         let previousTweetId = done[done.length - 1]?.id || '';
 
@@ -218,6 +220,7 @@ export async function shareToX(
 
             const tweetId: string = response.data?.data?.id;
             if (!tweetId) throw new Error('X returned no post ID; check your account before retrying.');
+            published++;
             options?.onPublished?.({ id: tweetId, url: `https://x.com/i/status/${tweetId}` });
 
             if (i === 0) firstTweetId = tweetId;
@@ -234,7 +237,7 @@ export async function shareToX(
             : error instanceof Error ? error.message : String(error);
 
         Logger.error('Error posting to X:', msg);
-        throw failure(`Failed to post to X: ${msg}`, error);
+        throw failure(`Failed to post to X: ${msg}${published ? ` (${published} post(s) of the thread were already published)` : ''}`, error);
     }
 }
 

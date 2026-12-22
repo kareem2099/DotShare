@@ -15,8 +15,10 @@ export type DeliveryState = 'not_sent' | 'unknown';
 
 /** A request that creates a post: long enough for a slow server, short enough not to hang. */
 export const POST_TIMEOUT_MS = 60_000;
-/** Uploading one media file before a post. */
+/** Uploading one small file, or one chunk of a large one. */
 export const UPLOAD_TIMEOUT_MS = 300_000;
+/** Time for an upload of this size on a slow (1 Mbps) connection, never less than UPLOAD_TIMEOUT_MS. */
+export const uploadTimeout = (bytes: number): number => Math.max(UPLOAD_TIMEOUT_MS, Math.ceil(bytes / 125));
 
 const MARK = 'dotshareNotSent';
 
@@ -94,4 +96,12 @@ export function notSentReason(error: unknown): string | undefined {
         if (Array.isArray(value.errors) && value.errors.length) return notSentReason(value.errors[0]);
     }
     return undefined;
+}
+
+/** Why the platform couldn't be reached at all; undefined when it answered, or when something may have been posted. */
+export function connectionProblem(error: unknown): string | undefined {
+    for (let value = object(error), depth = 0; value && depth < 8; value = object(value.cause), depth++) {
+        if (value.response) return undefined;
+    }
+    return notSentReason(error);
 }

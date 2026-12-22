@@ -13,7 +13,7 @@ A test keeps these tables in sync with DotShare's code.
 | Bluesky | 300 | yes | 4 | Links, #hashtags and @handle.domain mentions become clickable; unknown handles stay plain text. |
 | Mastodon | 500 | yes | 4 | 500 is the default; the instance's own limit applies. URLs count as 23. |
 | LinkedIn | 3000 | no | 1 | `firstComment` up to 1250 characters, posted right after. |
-| Telegram | 4096 | no | 10 | 1024 as a caption with media; extra images go as separate messages. No Markdown. |
+| Telegram | 4096 | no | 10 | 1024 as a caption with media; 2–10 files go as one album. No Markdown. |
 | Discord | 2000 | no | 10 | Renders Markdown. |
 | Dev.to | 100000 | no | 50 | Markdown article; images must be public HTTPS URLs. Needs `article` metadata. |
 
@@ -28,14 +28,18 @@ content, not their extension. Sizes in MB are MiB (1 MB = 1,048,576 bytes).
 
 | Platform | Images (PNG, JPEG) | WebP | GIF | Video (MP4, MOV) | WebM |
 |---|---|---|---|---|---|
-| X | 8 MB | no | 15 MB | 512 MB | no |
-| Bluesky | 1,000,000 bytes | yes | no | no | no |
+| X | 5 MB | no | 15 MB | 512 MB | no |
+| Bluesky | 2,000,000 bytes | yes | no | 95 MB | no |
 | Mastodon | 8 MB | yes | 16 MB | 99 MB | yes |
 | LinkedIn | 8 MB | no | no | 200 MB | no |
 | Telegram | 8 MB | no | 50 MB | 50 MB | no |
 | Discord | 8 MB | yes | 10 MB | 10 MB | yes |
 
-On X and Mastodon a video or GIF must be the post's only media. Changing a file after
+On X, Bluesky and Mastodon a video or GIF must be the post's only media; on
+Telegram a GIF can't join an album. Images and GIFs on X through DotSuite are at most
+5 MB. A Mastodon server can set lower limits; preview checks them. Bluesky
+needs a confirmed email address for videos and limits how many an account posts a
+day; when it refuses one, nothing is posted and the error says why. Changing a file after
 preview needs a new preview.
 
 ## X through DotSuite: what it costs

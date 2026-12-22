@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.8.7] - 2026-12-22 — "In Motion"
+
+VS Code extension 3.8.7 and `dotshare-cli` 3.2.7. Videos on Bluesky and from the sidebar, and attachments that are really there when you press Share.
+
+### Added
+- **Videos on Bluesky**, up to 95 MB (MP4 or MOV), one per post, from the sidebar, MCP server and CLI. DotShare waits until Bluesky has processed the video, so if Bluesky refuses it, nothing is posted and the error says why.
+- **A 🎬 Video button in the sidebar** for posts and threads. The video is read from your computer and sent straight to the platform.
+- **Reconnect for LinkedIn**, so an expired sign-in can be renewed without disconnecting first.
+
+### Fixed
+- **A post never goes out without the image you attached.** The sidebar showed a file as attached before it was, and even when adding it failed. Share now waits for it, and a file that fails is taken off the post with the reason.
+- **Failed posts keep your text and attachments**, so you can try again. On X, Bluesky, Mastodon and Discord they were cleared.
+- **The composer is ready again after posting to LinkedIn or Telegram.** It stayed on "Sharing…".
+- **Images dropped on a post are attached.** They left "Uploading…" text in the post. In a Dev.to article the image now goes where you dropped it, once.
+- **CodeSnaps reach X, Bluesky, Mastodon and Dev.to.** The sidebar said they were attached, then posted without them.
+- **Transparent images stay transparent**, and screenshots stay sharp. Every image was turned into a JPEG with a black background. Location and other hidden details are still removed.
+- **Drafts keep their images, videos and thread posts**, and saving again updates the same draft.
+- **The sidebar shows what you attached to a post**, and ✕ removes it. Attachments were invisible and couldn't be removed.
+- **Attaching a video in the sidebar works.** It was sent to DotSuite's image storage, which refused it.
+- **Removing a post from the middle of a thread keeps text and media on the right posts.**
+- **Large files have time to upload on slow connections**: the time allowed now grows with the file. Mastodon gets up to 10 minutes to process a video, not one.
+- **Sign-in comes back to the right editor on Linux.** When another app, such as Antigravity, owns `vscode://` links, DotShare says so before opening the browser and can make VS Code the one that opens them.
+- **The gear in the composer opens your accounts and keys** instead of "coming soon".
+- **Posting works on slow connections.** Each connection attempt had a quarter of a second to open, so a brief slowdown failed the post. When a platform really can't be reached, the message says so plainly.
+- **Limits match the platforms**, so preview catches what would fail: 5 MB images on X, 5 MB images and GIFs on X through DotSuite, each Mastodon server's own sizes, and GIFs where DotShare doesn't support them. Bluesky images can now be 2 MB.
+
+### Changed
+- **Posting an image from the sidebar no longer needs a DotSuite sign-in** or uses your upload quota. The file goes straight to the platform; only Dev.to articles, scheduled posts and X through DotSuite upload it to DotSuite.
+- **Several files on Telegram go out as one album** instead of separate messages, so either all of them are posted or none.
+- **Scheduling a post with a video says it can't be scheduled**, before anything is sent.
+
 ## [3.8.6] - 2026-12-22 — "Delivered"
 
 VS Code extension 3.8.6 and `dotshare-cli` 3.2.6. Posts that looked sent but weren't: LinkedIn videos, Discord from the sidebar, and Dev.to scheduling.

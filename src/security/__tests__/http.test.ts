@@ -1,3 +1,4 @@
+import * as net from 'net';
 import axios from 'axios';
 import { hardenHttp, secureFetch, linkedinUploadUrl } from '../http';
 import type { Command } from 'commander';
@@ -56,4 +57,16 @@ it('lets the extension activate with TLS verification disabled but refuses each 
         if (previous === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED; else process.env.NODE_TLS_REJECT_UNAUTHORIZED = previous;
         use.mockRestore();
     }
+});
+
+it('gives slow connections time to open, and never shortens a longer limit', () => {
+    const before = net.getDefaultAutoSelectFamilyAttemptTimeout();
+    try {
+        net.setDefaultAutoSelectFamilyAttemptTimeout(250);
+        hardenHttp();
+        expect(net.getDefaultAutoSelectFamilyAttemptTimeout()).toBe(2500);
+        net.setDefaultAutoSelectFamilyAttemptTimeout(9000);
+        hardenHttp();
+        expect(net.getDefaultAutoSelectFamilyAttemptTimeout()).toBe(9000);
+    } finally { net.setDefaultAutoSelectFamilyAttemptTimeout(before); }
 });

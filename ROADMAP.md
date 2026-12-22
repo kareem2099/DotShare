@@ -1,6 +1,6 @@
 # 🗺️ DotShare Roadmap
 
-> **Current release:** VS Code extension `v3.8.6` · `dotshare-cli` `v3.2.6` (MCP server and CLI)\
+> **Current release:** VS Code extension `v3.8.7` · `dotshare-cli` `v3.2.7` (MCP server and CLI)\
 > **Next milestone:** `v3.9.0` — Calendar & Articles\
 > **Principle:** Everything that runs on the user's machine with their own accounts stays free and open source. Paid DotSuite plans cover what runs on DotSuite servers.\
 > **Companion:** [AI Release Copilot roadmap](docs/AI_RELEASE_COPILOT_ROADMAP.md)
@@ -17,6 +17,7 @@ v3.8.x       ████████████████████  X thr
 v3.8.4       ████████████████████  Failure alerts: email, checked cloud credentials             ✅ Done
 v3.8.5       ████████████████████  Any agent: Library beyond Codex, clearer key saving          ✅ Done
 v3.8.6       ████████████████████  Delivered: LinkedIn video, Discord from the sidebar         ✅ Done
+v3.8.7       ████████████████████  In Motion: Bluesky and sidebar video, reliable attachments   ✅ Done
 ──────────────────────────────────────────────────────────────────────────────────────────────────────
 v3.9.0       ░░░░░░░░░░░░░░░░░░░░  Calendar & Articles: one calendar, stored article images      ⏳ Next
 v3.10.0      ░░░░░░░░░░░░░░░░░░░░  Conversations & Video: replies, YouTube, TikTok               🔵 Planned
@@ -120,6 +121,13 @@ Rules:
 ---
 
 ## ✅ Completed
+
+### v3.8.7 — In Motion (December 2026)
+- [x] Bluesky videos from the sidebar, MCP server and CLI, posted once Bluesky has processed them; a 🎬 Video button in the sidebar.
+- [x] Sidebar images stay on the user's computer; Share waits for attachments, and a failed post keeps its text and files.
+- [x] Drafts keep media and thread posts; CodeSnaps and dropped images reach every platform.
+- [x] Size limits per platform and per Mastodon server, Telegram albums, upload time that grows with the file, and 2.5 seconds per connection attempt instead of 250 ms.
+- [x] Sign-in returns to the right editor on Linux; LinkedIn can be reconnected without disconnecting.
 
 ### v3.8.6 — Delivered (December 2026)
 - [x] LinkedIn videos are uploaded and posted as videos, once LinkedIn has processed them; the local file name is no longer sent.

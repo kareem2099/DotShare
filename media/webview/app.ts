@@ -87,39 +87,54 @@ function setBtnLoading(id: string, loading: boolean): void {
 }
 
 // ── Image compression ─────────────────────────────────────────────────────────
-async function processAndCompressImage(file: File): Promise<{ base64Data: string; size: number; type: string; name: string }> {
-    if (!file.type.startsWith('image/') || file.type === 'image/gif') {
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve({ base64Data: (reader.result as string).split(',')[1], size: file.size, type: file.type, name: file.name });
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-        });
-    }
-    return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.src = URL.createObjectURL(file);
-        img.onload = () => {
-            URL.revokeObjectURL(img.src);
-            const canvas = document.createElement('canvas');
-            let { width, height } = img;
-            const MAX = 2000;
-            if (width > MAX || height > MAX) {
-                if (width > height) { height *= MAX / width; width = MAX; }
-                else { width *= MAX / height; height = MAX; }
-            }
-            canvas.width = width; canvas.height = height;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) { reject(new Error('No canvas context')); return; }
-            ctx.drawImage(img, 0, 0, width, height);
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-            const base64Data = dataUrl.split(',')[1];
-            let name = file.name;
-            if (!name.toLowerCase().match(/\.(jpg|jpeg)$/)) name = name.replace(/\.[^/.]+$/, '') + '.jpg';
-            resolve({ base64Data, size: Math.floor(base64Data.length * 0.75), type: 'image/jpeg', name });
-        };
-        img.onerror = () => reject(new Error('Failed to load image'));
+const readAsBase64 = (blob: Blob): Promise<string> => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve((reader.result as string).split(',')[1]);
+    reader.onerror = () => reject(new Error('The file could not be read'));
+    reader.readAsDataURL(blob);
+});
+
+/** The smaller of what the platform takes and DotSuite stores (5 MB), so the same file can be posted or scheduled. */
+const maxImageBytes = (): number => window.__PLATFORM_DATA__?.platform === 'bluesky' ? 2_000_000 : 5 * 1024 * 1024;
+
+/**
+ * Redraws an image, which also drops its hidden details such as the location a phone saves.
+ * PNG and WebP stay lossless and transparent; only one that is too large becomes a JPEG, on white.
+ */
+async function prepareImage(file: File): Promise<{ base64Data: string; size: number; type: string; name: string }> {
+    const result = async (blob: Blob, extension: string) => ({
+        base64Data: await readAsBase64(blob), size: blob.size, type: blob.type, name: `${file.name.replace(/\.[^/.]+$/, '')}.${extension}`,
     });
+    if (file.type === 'image/gif') return result(file, 'gif');
+    if (!file.type.startsWith('image/')) throw new Error('Only images can be attached here');
+
+    const img = new Image();
+    img.src = URL.createObjectURL(file);
+    try { await img.decode(); } catch { throw new Error('The image could not be opened'); } finally { URL.revokeObjectURL(img.src); }
+    const scale = Math.min(1, 2000 / Math.max(img.width, img.height));
+    const draw = (background?: string): HTMLCanvasElement => {
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('No canvas context');
+        if (background) { ctx.fillStyle = background; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        return canvas;
+    };
+    const encode = (canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> => new Promise((resolve, reject) =>
+        canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('The image could not be converted')), type, quality));
+
+    if (file.type !== 'image/jpeg') {
+        const png = await encode(draw(), 'image/png');
+        if (png.size <= maxImageBytes()) return result(png, 'png');
+    }
+    const canvas = draw('#ffffff');
+    for (const quality of [0.9, 0.8, 0.65, 0.5]) {
+        const jpeg = await encode(canvas, 'image/jpeg', quality);
+        if (jpeg.size <= maxImageBytes()) return result(jpeg, 'jpg');
+    }
+    throw new Error('The image is too large even after compressing it');
 }
 
 // ── Keyboard Shortcuts ────────────────────────────────────────────────────────
@@ -158,6 +173,7 @@ const counter     = get('char-counter');
 const btnShare    = get<HTMLButtonElement>('btn-share');
 const btnGen      = get<HTMLButtonElement>('btn-dotshare-ai') || get<HTMLButtonElement>('btn-generate-ai');
 const btnMedia    = get<HTMLButtonElement>('btn-attach-media');
+const btnVideo    = get<HTMLButtonElement>('btn-attach-video');
 const btnCodeSnap = get<HTMLButtonElement>('btn-codesnap');
 const btnSchedule = get<HTMLButtonElement>('btn-schedule');
 const fileInput   = get<HTMLInputElement>('media-file-input');
@@ -185,7 +201,7 @@ function updateShareBtn(): void {
     const p = activeCommandPlatform || window.__PLATFORM_DATA__?.platform;
 
     // Share Now: always available via local credentials — only gate on text content.
-    btnShare.disabled = !hasText || tooLong;
+    btnShare.disabled = !hasText || tooLong || pendingFiles.size > 0;
     btnShare.textContent = p
         ? `🚀 Share to ${p.charAt(0).toUpperCase() + p.slice(1)}`
         : '🚀 Share Now';
@@ -197,7 +213,7 @@ function updateShareBtn(): void {
             btnSchedule.disabled = true;
             btnSchedule.title = 'Connect in Dashboard to enable cloud scheduling';
         } else {
-            btnSchedule.disabled = !hasText || tooLong;
+            btnSchedule.disabled = !hasText || tooLong || pendingFiles.size > 0;
             btnSchedule.title = '';
         }
     }
@@ -205,109 +221,191 @@ function updateShareBtn(): void {
 
 textarea?.addEventListener('input', () => { updateCharCounter(); updateShareBtn(); });
 
-// ── Media Grid ────────────────────────────────────────────────────────────────
-function renderMediaGrid(): void {
+const isVideoPath = (path: string): boolean => /\.(mp4|mov|webm)$/i.test(path);
+const baseName = (path: string): string => path.split(/[\\/]/).pop() || path;
+
+// ── Attachments ───────────────────────────────────────────────────────────────
+const MAX_FILES = 4;
+/** Files being prepared or saved, by ID. A post can't be shared until its files have arrived. */
+interface PendingFile { name: string; card?: HTMLElement; placeholder?: string; preview?: string }
+const pendingFiles = new Map<string, PendingFile>();
+/** What to show for each attached file. */
+const fileInfo = new Map<string, { name: string; size: number; preview?: string }>();
+const isArticle = window.__PLATFORM_DATA__?.workspaceType === 'blogs';
+/** The thread post the user last worked in; a CodeSnap goes there. */
+let activeThreadCard: HTMLElement | undefined;
+
+const cardPost = (card: HTMLElement) => card.isConnected ? threadPosts[Number(card.dataset.threadIndex)] : undefined;
+const attachedPaths = (card?: HTMLElement): string[] => card ? cardPost(card)?.mediaFilePaths ?? [] : activeMediaPaths;
+const pendingFor = (card?: HTMLElement): Array<[string, PendingFile]> => [...pendingFiles].filter(([, file]) => file.card === card && !file.placeholder);
+const room = (card?: HTMLElement): number => MAX_FILES - attachedPaths(card).length - pendingFor(card).length;
+
+function sizeLabel(bytes: number): string {
+    if (!bytes) return '';
+    return bytes < 1048576 ? ` (${(bytes / 1024).toFixed(1)} KB)` : ` (${(bytes / 1048576).toFixed(1)} MB)`;
+}
+
+function attachmentLabel(card?: HTMLElement): string {
+    const paths = attachedPaths(card);
+    const pending = pendingFor(card).length;
+    const info = fileInfo.get(paths[0]);
+    const attached = paths.length === 1
+        ? `${isVideoPath(paths[0]) ? '🎬 ' : ''}${info?.name ?? baseName(paths[0])}${sizeLabel(info?.size ?? 0)}`
+        : paths.length ? `${paths.length} files attached` : '';
+    return [attached, pending ? `⏳ adding ${pending} file${pending > 1 ? 's' : ''}…` : ''].filter(Boolean).join(' · ');
+}
+
+function renderAttachments(card?: HTMLElement): void {
+    const count = attachedPaths(card).length + pendingFor(card).length;
+    if (card) {
+        const preview = card.querySelector<HTMLElement>('.thread-media-preview');
+        const name = card.querySelector<HTMLElement>('.thread-media-name');
+        if (preview) preview.style.display = count ? 'flex' : 'none';
+        if (name) name.textContent = attachmentLabel(card);
+        updateThreadShareBtn();
+        return;
+    }
+    const preview = get('media-preview');
+    if (preview) preview.style.display = count ? 'block' : 'none';
+    const label = get('media-count-info');
+    if (label) label.textContent = attachmentLabel();
+    updateShareBtn();
     const grid = get('main-media-grid');
     if (!grid) return;
     grid.innerHTML = '';
-    activeMediaPaths.forEach((path, idx) => {
+    grid.dataset.count = String(count);
+    const tile = (name: string, icon: string, image: string | undefined, remove: () => void): void => {
         const item = document.createElement('div');
         item.className = 'media-item';
-        item.innerHTML = `<img src="${escHtml(path)}" class="media-thumb" /><button class="media-remove-btn" data-idx="${idx}">✕</button>`;
-        item.querySelector('.media-remove-btn')?.addEventListener('click', () => {
-            activeMediaPaths.splice(idx, 1);
-            renderMediaGrid();
-            const ci = get('media-count-info');
-            if (ci) ci.textContent = activeMediaPaths.length === 0 ? '' : activeMediaPaths.length === 1 ? '1 file selected' : `${activeMediaPaths.length} files selected`;
-            if (activeMediaPaths.length === 0) { const p = get('media-preview'); if (p) p.style.display = 'none'; }
-        });
+        item.innerHTML = `${image
+            ? `<img src="${escHtml(image)}" class="media-thumb" alt="${escHtml(name)}" />`
+            : `<div class="media-thumb media-thumb-file" title="${escHtml(name)}">${icon}<span>${escHtml(name)}</span></div>`
+        }<button class="media-item-remove" title="Remove">✕</button>`;
+        item.querySelector('.media-item-remove')?.addEventListener('click', () => { remove(); renderAttachments(); });
         grid.appendChild(item);
+    };
+    activeMediaPaths.forEach((path, index) => {
+        const info = fileInfo.get(path);
+        // The page can't load files from this computer, so one without a preview shows by name.
+        tile(info?.name ?? baseName(path), isVideoPath(path) ? '🎬' : '🖼️', info?.preview ?? (/^https:/i.test(path) ? path : undefined),
+            () => activeMediaPaths.splice(index, 1));
     });
+    for (const [id, file] of pendingFor()) tile(file.name, '⏳', undefined, () => pendingFiles.delete(id));
 }
 
-// ── Drag & Drop Upload (Placeholder Pattern) ──────────────────────────────────
-/**
- * Enables drag-and-drop image uploads on a Textarea.
- * Immediately injects a placeholder, uploads in background,
- * then replaces the placeholder with the real URL (Notion/GitHub style).
- */
+/** Adds a file that is ready to post, to a thread post or to the single post. */
+function addAttachment(path: string, info: { name: string; size: number; preview?: string }, card?: HTMLElement): void {
+    if (card && !cardPost(card)) return;
+    if (room(card) <= 0) { toast(`⚠️ A post takes up to ${MAX_FILES} files.`, 'warning'); renderAttachments(card); return; }
+    fileInfo.set(path, info);
+    attachedPaths(card).push(path);
+    renderAttachments(card);
+}
+
+/** Prepares images and hands them to the extension, which answers `fileUploaded` or `uploadFailed`. */
+async function attachImages(files: File[], card?: HTMLElement): Promise<void> {
+    const accepted = files.slice(0, Math.max(0, room(card)));
+    if (accepted.length < files.length) toast(`⚠️ A post takes up to ${MAX_FILES} files. Extra files skipped.`, 'warning', 5000);
+    await Promise.all(accepted.map(async file => {
+        const id = crypto.randomUUID();
+        pendingFiles.set(id, { name: file.name, card });
+        renderAttachments(card);
+        await sendImage(id, file);
+    }));
+}
+
+async function sendImage(id: string, file: File, extra: Record<string, unknown> = {}): Promise<void> {
+    try {
+        const { base64Data, size, type, name } = await prepareImage(file);
+        const pending = pendingFiles.get(id);
+        if (!pending) return; // Removed meanwhile.
+        pending.preview = `data:${type};base64,${base64Data}`;
+        send('uploadFile', { file: { name, size, type, base64Data }, uploadId: id, ...extra });
+    } catch (error) {
+        toast(`${file.name}: ${error instanceof Error ? error.message : String(error)}`, 'error');
+        dropPending(id);
+    }
+}
+
+/** Forgets a file that couldn't be added, wherever it was shown. */
+function dropPending(id: string): void {
+    const file = pendingFiles.get(id);
+    if (!file) return;
+    pendingFiles.delete(id);
+    if (file.placeholder === COVER) { const btn = get('btn-upload-cover'); if (btn) btn.textContent = '📤 Upload'; }
+    else if (file.placeholder) replaceInArticle(`\n${file.placeholder}\n`, '');
+    else renderAttachments(file.card);
+}
+
+// ── Images in an article ──────────────────────────────────────────────────────
+const COVER = 'COVER_IMAGE';
+
+/** Swaps text in the article; returns where it was, or -1 when the user has removed it. */
+function replaceInArticle(find: string, replacement: string): number {
+    const editor = get<HTMLTextAreaElement>('blog-body');
+    const at = editor ? editor.value.indexOf(find) : -1;
+    if (!editor || at < 0) return -1;
+    const moved = (position: number): number => position <= at ? position : Math.max(at, position + replacement.length - find.length);
+    const [start, end] = [moved(editor.selectionStart), moved(editor.selectionEnd)];
+    editor.value = editor.value.slice(0, at) + replacement + editor.value.slice(at + find.length);
+    editor.setSelectionRange(start, end); // Setting the text moves the cursor to the end.
+    editor.dispatchEvent(new Event('input'));
+    return at;
+}
+
+/** Marks where an image will go, so the user can keep typing while it uploads. */
+function placeInArticle(name: string): string {
+    const id = crypto.randomUUID();
+    const placeholder = `![Uploading ${name} ⏳](#${id.slice(0, 8)})`;
+    const editor = get<HTMLTextAreaElement>('blog-body');
+    if (editor) {
+        // At the cursor, or after the image it is in: the last one added has its description selected.
+        let start = editor.selectionEnd;
+        for (const image of editor.value.matchAll(/!\[[^\]]*\]\([^)]*\)/g)) {
+            const end = image.index + image[0].length;
+            if (image.index < start && start < end) start = end;
+        }
+        const text = `\n${placeholder}\n`;
+        editor.value = editor.value.slice(0, start) + text + editor.value.slice(start);
+        editor.selectionStart = editor.selectionEnd = start + text.length;
+        editor.dispatchEvent(new Event('input'));
+    }
+    pendingFiles.set(id, { name, placeholder });
+    return id;
+}
+
+/** Puts the uploaded image where its placeholder is; selects its description unless the user is typing elsewhere. */
+function finishInArticle(placeholder: string, url: string): void {
+    const description = 'Image description';
+    const editor = get<HTMLTextAreaElement>('blog-body');
+    const image = `![${description}](${url})`;
+    const at = replaceInArticle(placeholder, image);
+    if (at < 0 || !editor) return;
+    if (editor.selectionStart !== at + image.length + 1) { toast('Image uploaded!', 'success'); return; }
+    editor.focus();
+    editor.setSelectionRange(at + 2, at + 2 + description.length);
+    toast('Image uploaded! Type a description for SEO 🔍', 'success', 5000);
+}
+
+// ── Drag & Drop ───────────────────────────────────────────────────────────────
+/** Images dropped on an article go into its text; on a post they are attached to it. */
 function enableDragAndDrop(editor: HTMLTextAreaElement | null) {
     if (!editor) return;
-
-    editor.addEventListener('dragover', (e) => {
+    const stop = (e: DragEvent, active: boolean): void => {
         e.preventDefault();
         e.stopPropagation();
-        editor.classList.add('drag-active');
-    });
-
-    editor.addEventListener('dragleave', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        editor.classList.remove('drag-active');
-    });
-
-    editor.addEventListener('drop', async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        editor.classList.remove('drag-active');
-
-        const files = e.dataTransfer?.files;
-        if (!files || files.length === 0) return;
-
-        const file = files[0];
-        if (!file.type.startsWith('image/')) {
-            toast('Only images can be dropped here.', 'warning');
-            return;
-        }
-
-        // 1. Capture cursor position at the exact moment of drop
-        const startPos = editor.selectionStart;
-        const endPos   = editor.selectionEnd;
-
-        // 2. Build a unique placeholder tied to this specific upload
-        const placeholder = `![Uploading ${file.name} ⏳]()`;
-        const mdPlaceholder = `\n${placeholder}\n`;
-
-        // 3. Inject placeholder immediately so the user can keep typing
-        editor.value = editor.value.substring(0, startPos) + mdPlaceholder + editor.value.substring(endPos);
-        editor.selectionStart = editor.selectionEnd = startPos + mdPlaceholder.length;
-        editor.dispatchEvent(new Event('input'));
-        toast(`Uploading ${file.name}…`, 'info');
-
-        // 4. Compress & upload (same pipeline as the regular button)
-        try {
-            let base64Data: string, size: number, type: string, name: string;
-            const isLarge = file.size > 2 * 1024 * 1024;
-            if (isLarge && !file.type.match(/video|gif/i)) {
-                const compressed = await processAndCompressImage(file);
-                base64Data = compressed.base64Data;
-                size       = compressed.size;
-                type       = compressed.type;
-                name       = compressed.name;
-            } else {
-                await new Promise<void>((res) => {
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                        base64Data = (reader.result as string).split(',')[1];
-                        size = file.size;
-                        type = file.type;
-                        name = file.name;
-                        res();
-                    };
-                    reader.readAsDataURL(file);
-                });
-            }
-            // Pass placeholderRef so the extension echoes it back in fileUploaded
-            send('uploadFile', {
-                file: { name: name!, size: size!, type: type!, base64Data: base64Data! },
-                placeholderRef: placeholder
-            });
-        } catch {
-            toast('Failed to process dropped image.', 'error');
-            // Clean up orphaned placeholder on error
-            editor.value = editor.value.replace(mdPlaceholder, '');
-            editor.dispatchEvent(new Event('input'));
-        }
+        editor.classList.toggle('drag-active', active);
+    };
+    editor.addEventListener('dragover', e => stop(e, true));
+    editor.addEventListener('dragleave', e => stop(e, false));
+    editor.addEventListener('drop', e => {
+        stop(e, false);
+        const dropped = Array.from(e.dataTransfer?.files ?? []);
+        const images = dropped.filter(file => file.type.startsWith('image/'));
+        if (images.length < dropped.length) toast('Only images can be dropped here. Use 🎬 Video for videos.', 'warning');
+        if (!images.length) return;
+        if (editor.id !== 'blog-body') { void attachImages(images); return; }
+        for (const file of images) void sendImage(placeInArticle(file.name), file, { toCloud: true });
     });
 }
 
@@ -330,6 +428,8 @@ if (document.readyState === 'loading') {
 
 // Attach media button
 btnMedia?.addEventListener('click', () => { if (fileInput) fileInput.click(); });
+// Videos are picked by VS Code and stay on this computer; only the platform receives them.
+btnVideo?.addEventListener('click', () => send('selectVideo'));
 
 // ── 📸 CodeSnap button (Pull Flow) ───────────────────────────────────────────
 // Opens CodeSnap panel from inside the Composer. The rendered image will be
@@ -339,52 +439,14 @@ btnCodeSnap?.addEventListener('click', () => {
 });
 
 fileInput?.addEventListener('change', () => {
-    const files = fileInput?.files;
-    if (!files || !files.length) return;
-    Array.from(files).slice(0, 4).forEach(async file => {
-        const isLarge = file.size > 2 * 1024 * 1024;
-        if (isLarge && !file.type.match(/video|gif/i)) toast(`✨ Optimizing ${file.name}...`, 'info', 3000);
-        try {
-            const { base64Data, size, type, name } = await processAndCompressImage(file);
-            send('uploadFile', { file: { name, size, type, base64Data } });
-        } catch {
-            const reader = new FileReader();
-            reader.onload = () => { const b64 = (reader.result as string).split(',')[1]; send('uploadFile', { file: { name: file.name, size: file.size, type: file.type, base64Data: b64 } }); };
-            reader.readAsDataURL(file);
-        }
-    });
-    const preview = get('media-preview');
-    const ci = get('media-count-info');
-    if (preview) preview.style.display = 'block';
-    if (ci) { const c = Math.min(files.length, 4); ci.textContent = c === 1 ? files[0].name : `${c} files selected`; }
+    void attachImages(Array.from(fileInput.files ?? []));
+    fileInput.value = ''; // So the same file can be picked again.
 });
 
 get('btn-remove-all-media')?.addEventListener('click', () => {
-    const preview = get('media-preview');
-    if (preview) preview.style.display = 'none';
-    if (fileInput) fileInput.value = '';
-    const grid = get('main-media-grid');
-    if (grid) grid.innerHTML = '';
-    const ci = get('media-count-info');
-    if (ci) ci.textContent = '';
     activeMediaPaths = [];
-    send('removeMedia');
-});
-
-// Save draft button (Social)
-get('btn-save-draft')?.addEventListener('click', () => {
-    const text = textarea?.value.trim() || '';
-    if (!text) { toast('Draft cannot be empty.', 'warning'); return; }
-    send('saveLocalDraft', {
-        draftId: activeDraftId,
-        draft: {
-            type: 'social',
-            title: text.substring(0, 30) + (text.length > 30 ? '…' : ''),
-            platforms: [activeCommandPlatform ?? ''].filter(Boolean),
-            data: { text, media: activeMediaPaths }
-        }
-    });
-    toast(activeDraftId ? 'Draft updated!' : 'Draft saved!', 'success');
+    for (const [id] of pendingFor()) pendingFiles.delete(id);
+    renderAttachments();
 });
 
 // ── Share Button ──────────────────────────────────────────────────────────────
@@ -840,24 +902,26 @@ function resetDotShareAiModalBtn(): void {
     }
 }
 
-function populateThreadFromParts(parts: string[]): void {
+function populateThreadFromParts(parts: string[], media: string[][] = []): void {
     if (!threadContainer || !parts.length) return;
     
     // Clear existing posts
     threadContainer.innerHTML = '';
     threadPosts.length = 0;
+    pendingFiles.clear();
 
     const max = window.__PLATFORM_DATA__?.maxChars || 280;
 
     parts.forEach((partText, index) => {
-        threadPosts.push({ text: partText, mediaFilePaths: [] });
+        threadPosts.push({ text: partText, mediaFilePaths: [...(media[index] ?? [])] });
         const div = document.createElement('div');
-        div.innerHTML = `<div class="thread-post" data-thread-index="${index}"><div class="thread-post-header"><span class="thread-post-label">Post ${index + 1}</span><span class="thread-char-counter" data-thread-counter="${index}">${partText.length} / ${max}</span><button class="btn btn-ghost btn-sm btn-remove-thread-post" data-remove-index="${index}">✕</button></div><textarea class="thread-textarea" data-thread-textarea="${index}" placeholder="What's on your mind?" rows="3">${escHtml(partText)}</textarea><div class="thread-post-actions"><button class="btn btn-ghost btn-sm thread-media-btn" data-thread-media="${index}">📎 Media</button><input type="file" class="thread-file-input" data-thread-file="${index}" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4" style="display:none;" multiple /><div class="thread-media-preview" data-thread-preview="${index}" style="display:none;"><span class="thread-media-name"></span><button class="btn btn-ghost btn-sm thread-remove-media" data-thread-remove="${index}">✕</button></div></div></div>`.trim();
+        div.innerHTML = `<div class="thread-post" data-thread-index="${index}"><div class="thread-post-header"><span class="thread-post-label">Post ${index + 1}</span><span class="thread-char-counter" data-thread-counter="${index}">${partText.length} / ${max}</span><button class="btn btn-ghost btn-sm btn-remove-thread-post" data-remove-index="${index}">✕</button></div><textarea class="thread-textarea" data-thread-textarea="${index}" placeholder="What's on your mind?" rows="3">${escHtml(partText)}</textarea><div class="thread-post-actions"><button class="btn btn-ghost btn-sm thread-media-btn" data-thread-media="${index}">📎 Media</button><button class="btn btn-ghost btn-sm thread-video-btn" data-thread-video="${index}" title="Attach a video from this computer">🎬 Video</button><input type="file" class="thread-file-input" data-thread-file="${index}" accept="image/jpeg,image/png,image/gif,image/webp" style="display:none;" multiple /><div class="thread-media-preview" data-thread-preview="${index}" style="display:none;"><span class="thread-media-name"></span><button class="btn btn-ghost btn-sm thread-remove-media" data-thread-remove="${index}">✕</button></div></div></div>`.trim();
         const first = div.firstChild;
         if (first) {
             threadContainer.appendChild(first);
             wireThreadPostEvents(index);
             updateThreadCharCounter(index);
+            renderAttachments(first as HTMLElement);
         }
     });
 
@@ -1083,10 +1147,11 @@ get('btn-ai-modal-generate')?.addEventListener('click', () => {
 function setComposerLocked(locked: boolean): void {
     if (textarea) textarea.disabled = locked;
     if (btnMedia) btnMedia.disabled = locked;
+    if (btnVideo) btnVideo.disabled = locked;
     if (fileInput) fileInput.disabled = locked;
     if (btnAddThread) btnAddThread.disabled = locked;
     document.querySelectorAll<HTMLTextAreaElement>('.thread-textarea').forEach(ta => ta.disabled = locked);
-    document.querySelectorAll<HTMLButtonElement>('.thread-media-btn, .thread-remove-media, .btn-remove-thread-post').forEach(b => b.disabled = locked);
+    document.querySelectorAll<HTMLButtonElement>('.thread-media-btn, .thread-video-btn, .thread-remove-media, .btn-remove-thread-post').forEach(b => b.disabled = locked);
     document.querySelectorAll<HTMLInputElement>('.thread-file-input').forEach(i => i.disabled = locked);
     const blogBody = get<HTMLTextAreaElement>('blog-body');
     if (blogBody) blogBody.disabled = locked;
@@ -1099,11 +1164,10 @@ function setComposerLocked(locked: boolean): void {
 function resetAllComposers(): void {
     if (textarea) { textarea.value = ''; updateCharCounter(); updateShareBtn(); }
     ['blog-body', 'blog-title', 'blog-tags', 'blog-description', 'blog-cover-image', 'blog-canonical-url', 'blog-series', 'redditSubreddit', 'redditTitle'].forEach(id => { const el = get<HTMLInputElement | HTMLTextAreaElement>(id); if (el) el.value = ''; });
-    const preview = get('media-preview');
-    if (preview) preview.style.display = 'none';
-    const grid = get('main-media-grid');
-    if (grid) grid.innerHTML = '';
     activeMediaPaths = [];
+    pendingFiles.clear();
+    fileInfo.clear();
+    renderAttachments();
     setComposerLocked(false);
     setBtnLoading('btn-share', false);
     setBtnLoading('btn-generate-ai', false);
@@ -1118,7 +1182,7 @@ function resetAllComposers(): void {
         threadPosts.push({ text: '', mediaFilePaths: [] });
         const maxChars = window.__PLATFORM_DATA__?.maxChars || 280;
         const div = document.createElement('div');
-        div.innerHTML = `<div class="thread-post" data-thread-index="0"><div class="thread-post-header"><span class="thread-post-label">Post 1</span><span class="thread-char-counter" data-thread-counter="0">0 / ${maxChars}</span><button class="btn btn-ghost btn-sm btn-remove-thread-post" data-remove-index="0">✕</button></div><textarea class="thread-textarea" data-thread-textarea="0" placeholder="What's on your mind?" rows="3"></textarea><div class="thread-post-actions"><button class="btn btn-ghost btn-sm thread-media-btn" data-thread-media="0">📎 Media</button><input type="file" class="thread-file-input" data-thread-file="0" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4" style="display:none;" multiple /><div class="thread-media-preview" data-thread-preview="0" style="display:none;"><span class="thread-media-name"></span><button class="btn btn-ghost btn-sm thread-remove-media" data-thread-remove="0">✕</button></div></div></div>`.trim();
+        div.innerHTML = `<div class="thread-post" data-thread-index="0"><div class="thread-post-header"><span class="thread-post-label">Post 1</span><span class="thread-char-counter" data-thread-counter="0">0 / ${maxChars}</span><button class="btn btn-ghost btn-sm btn-remove-thread-post" data-remove-index="0">✕</button></div><textarea class="thread-textarea" data-thread-textarea="0" placeholder="What's on your mind?" rows="3"></textarea><div class="thread-post-actions"><button class="btn btn-ghost btn-sm thread-media-btn" data-thread-media="0">📎 Media</button><button class="btn btn-ghost btn-sm thread-video-btn" data-thread-video="0" title="Attach a video from this computer">🎬 Video</button><input type="file" class="thread-file-input" data-thread-file="0" accept="image/jpeg,image/png,image/gif,image/webp" style="display:none;" multiple /><div class="thread-media-preview" data-thread-preview="0" style="display:none;"><span class="thread-media-name"></span><button class="btn btn-ghost btn-sm thread-remove-media" data-thread-remove="0">✕</button></div></div></div>`.trim();
         const first = div.firstChild;
         if (first) threadContainer.appendChild(first);
         wireThreadPostEvents(0);
@@ -1304,6 +1368,7 @@ function resetBlogPublishUi(): void {
 function sendBlogShare(platform: 'devto', publishStatus: string): void {
     const body = getBlogBodyText();
     if (!body) { toast('No article body to publish. Read a Markdown file first.', 'warning'); return; }
+    if (pendingFiles.size) { toast('An image is still uploading. Publish when it is done.', 'warning'); return; }
     send('shareBlog', {
         platforms: [platform], post: body,
         title: get<HTMLInputElement>('blog-title')?.value.trim(),
@@ -1312,7 +1377,6 @@ function sendBlogShare(platform: 'devto', publishStatus: string): void {
         coverImage: get<HTMLInputElement>('blog-cover-image')?.value.trim() || undefined,
         canonicalUrl: get<HTMLInputElement>('blog-canonical-url')?.value.trim() || undefined,
         series: get<HTMLInputElement>('blog-series')?.value.trim() || undefined,
-        mediaFilePaths: activeMediaPaths || [],  // ← Include uploaded image URLs
         publishStatus, published: publishStatus === 'published',
     });
     toast('Publishing article…', 'info');
@@ -1382,23 +1446,15 @@ if (singlePlat) wireBlogPublishButton(get<HTMLButtonElement>('btn-publish-blog')
 get('btn-upload-cover')?.addEventListener('click', () => {
     get<HTMLInputElement>('cover-file-input')?.click();
 });
-get<HTMLInputElement>('cover-file-input')?.addEventListener('change', async (e) => {
+get<HTMLInputElement>('cover-file-input')?.addEventListener('change', (e) => {
     const fileInp = e.target as HTMLInputElement;
     const file = fileInp.files?.[0];
     if (!file) return;
     const btn = get<HTMLButtonElement>('btn-upload-cover');
     if (btn) btn.textContent = '⏳';
-    try {
-        const { base64Data, size, type, name } = await processAndCompressImage(file);
-        send('uploadFile', { file: { name, size, type, base64Data }, placeholderRef: 'COVER_IMAGE' });
-    } catch {
-        const reader = new FileReader();
-        reader.onload = () => {
-            const b64 = (reader.result as string).split(',')[1];
-            send('uploadFile', { file: { name: file.name, size: file.size, type: file.type, base64Data: b64 }, placeholderRef: 'COVER_IMAGE' });
-        };
-        reader.readAsDataURL(file);
-    }
+    const id = crypto.randomUUID();
+    pendingFiles.set(id, { name: file.name, placeholder: COVER });
+    void sendImage(id, file, { toCloud: true });
     fileInp.value = '';
 });
 
@@ -1458,7 +1514,7 @@ function updateThreadShareBtn(): void {
     const connected = !p || globalConnectedPlatforms.includes(p);
     
     // Share Thread: always available via local credentials
-    btnShareThread.disabled = !hasContent || tooLong;
+    btnShareThread.disabled = !hasContent || tooLong || pendingFiles.size > 0;
     btnShareThread.textContent = '🚀 Share Thread';
 
     // Schedule Thread: requires cloud OAuth
@@ -1468,7 +1524,7 @@ function updateThreadShareBtn(): void {
             btnSchedThread.disabled = true;
             btnSchedThread.title = '🔗 Connect in Dashboard to enable cloud scheduling';
         } else {
-            btnSchedThread.disabled = !hasContent || tooLong;
+            btnSchedThread.disabled = !hasContent || tooLong || pendingFiles.size > 0;
             btnSchedThread.title = '';
         }
     }
@@ -1482,6 +1538,11 @@ function reIndexThreads(): void {
         p.querySelector('.thread-textarea')?.setAttribute('data-thread-textarea', String(i));
         p.querySelector('.thread-char-counter')?.setAttribute('data-thread-counter', String(i));
         p.querySelector('.btn-remove-thread-post')?.setAttribute('data-remove-index', String(i));
+        p.querySelector('.thread-media-btn')?.setAttribute('data-thread-media', String(i));
+        p.querySelector('.thread-video-btn')?.setAttribute('data-thread-video', String(i));
+        p.querySelector('.thread-file-input')?.setAttribute('data-thread-file', String(i));
+        p.querySelector('.thread-media-preview')?.setAttribute('data-thread-preview', String(i));
+        p.querySelector('.thread-remove-media')?.setAttribute('data-thread-remove', String(i));
     });
 }
 
@@ -1492,47 +1553,32 @@ function wireThreadPostEvents(index: number): void {
     const remMedia  = document.querySelector<HTMLButtonElement>(`[data-thread-remove="${index}"]`);
     const remPost   = document.querySelector<HTMLButtonElement>(`[data-remove-index="${index}"]`);
 
-    ta?.addEventListener('input', () => { if (threadPosts[index]) threadPosts[index].text = ta.value; updateThreadCharCounter(index); updateThreadShareBtn(); });
+    const videoBtn  = document.querySelector<HTMLButtonElement>(`[data-thread-video="${index}"]`);
+    // Removing an earlier post moves this one, so its position is read when something happens.
+    const card      = ta?.closest<HTMLElement>('.thread-post');
+    const at        = (): number => Number(card?.dataset.threadIndex ?? index);
+
+    card?.addEventListener('focusin', () => { activeThreadCard = card; });
+    ta?.addEventListener('input', () => { if (threadPosts[at()]) threadPosts[at()].text = ta.value; updateThreadCharCounter(at()); updateThreadShareBtn(); });
     mediaBtn?.addEventListener('click', () => fileInp?.click());
+    videoBtn?.addEventListener('click', () => send('selectVideo', { threadIndex: at() }));
 
     fileInp?.addEventListener('change', () => {
-        const files = fileInp?.files;
-        if (!files || !files.length) return;
-        const MAX = 4;
-        const existing = threadPosts[index]?.mediaFilePaths.length ?? 0;
-        const remaining = MAX - existing;
-        if (remaining <= 0) { toast(`⚠️ Max ${MAX} images per post.`, 'warning'); if (fileInp) fileInp.value = ''; return; }
-        const toProcess = Array.from(files).slice(0, remaining);
-        if (files.length > remaining) toast(`⚠️ Only ${remaining} more image(s) allowed. Extra files skipped.`, 'warning', 5000);
-        toProcess.forEach(async file => {
-            const isLarge = file.size > 2 * 1024 * 1024;
-            if (isLarge && !file.type.match(/video|gif/i)) toast(`✨ Optimizing ${file.name}...`, 'info', 3000);
-            try {
-                const { base64Data, size, type, name } = await processAndCompressImage(file);
-                send('uploadFile', { file: { name, size, type, base64Data }, threadIndex: index });
-            } catch {
-                const reader = new FileReader();
-                reader.onload = () => { const b64 = (reader.result as string).split(',')[1]; send('uploadFile', { file: { name: file.name, size: file.size, type: file.type, base64Data: b64 }, threadIndex: index }); };
-                reader.readAsDataURL(file);
-            }
-        });
-        const preview = document.querySelector<HTMLElement>(`[data-thread-preview="${index}"]`);
-        const nameEl  = document.querySelector<HTMLElement>(`[data-thread-preview="${index}"] .thread-media-name`);
-        if (preview) preview.style.display = 'flex';
-        if (nameEl) { const total = existing + toProcess.length; nameEl.textContent = total === 1 ? toProcess[0].name : `${total} files selected`; }
+        if (card) void attachImages(Array.from(fileInp.files ?? []), card);
+        fileInp.value = ''; // So the same file can be picked again.
     });
 
     remMedia?.addEventListener('click', () => {
-        if (threadPosts[index]) threadPosts[index].mediaFilePaths = [];
-        const preview = document.querySelector<HTMLElement>(`[data-thread-preview="${index}"]`);
-        if (preview) preview.style.display = 'none';
-        if (fileInp) fileInp.value = '';
-        updateThreadShareBtn();
+        if (!card) return;
+        attachedPaths(card).length = 0;
+        for (const [id] of pendingFor(card)) pendingFiles.delete(id);
+        renderAttachments(card);
     });
 
     remPost?.addEventListener('click', () => {
-        document.querySelector(`.thread-post[data-thread-index="${index}"]`)?.remove();
-        threadPosts.splice(index, 1);
+        threadPosts.splice(at(), 1);
+        for (const [id] of pendingFor(card ?? undefined)) pendingFiles.delete(id);
+        card?.remove();
         reIndexThreads();
         updateThreadShareBtn();
     });
@@ -1546,7 +1592,7 @@ btnAddThread?.addEventListener('click', () => {
     threadPosts.push({ text: '', mediaFilePaths: [] });
     const max = window.__PLATFORM_DATA__?.maxChars || 280;
     const div = document.createElement('div');
-    div.innerHTML = `<div class="thread-post" data-thread-index="${index}"><div class="thread-post-header"><span class="thread-post-label">Post ${index + 1}</span><span class="thread-char-counter" data-thread-counter="${index}">0 / ${max}</span><button class="btn btn-ghost btn-sm btn-remove-thread-post" data-remove-index="${index}">✕</button></div><textarea class="thread-textarea" data-thread-textarea="${index}" placeholder="What's on your mind?" rows="3"></textarea><div class="thread-post-actions"><button class="btn btn-ghost btn-sm thread-media-btn" data-thread-media="${index}">📎 Media</button><input type="file" class="thread-file-input" data-thread-file="${index}" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4" style="display:none;" multiple /><div class="thread-media-preview" data-thread-preview="${index}" style="display:none;"><span class="thread-media-name"></span><button class="btn btn-ghost btn-sm thread-remove-media" data-thread-remove="${index}">✕</button></div></div></div>`.trim();
+    div.innerHTML = `<div class="thread-post" data-thread-index="${index}"><div class="thread-post-header"><span class="thread-post-label">Post ${index + 1}</span><span class="thread-char-counter" data-thread-counter="${index}">0 / ${max}</span><button class="btn btn-ghost btn-sm btn-remove-thread-post" data-remove-index="${index}">✕</button></div><textarea class="thread-textarea" data-thread-textarea="${index}" placeholder="What's on your mind?" rows="3"></textarea><div class="thread-post-actions"><button class="btn btn-ghost btn-sm thread-media-btn" data-thread-media="${index}">📎 Media</button><button class="btn btn-ghost btn-sm thread-video-btn" data-thread-video="${index}" title="Attach a video from this computer">🎬 Video</button><input type="file" class="thread-file-input" data-thread-file="${index}" accept="image/jpeg,image/png,image/gif,image/webp" style="display:none;" multiple /><div class="thread-media-preview" data-thread-preview="${index}" style="display:none;"><span class="thread-media-name"></span><button class="btn btn-ghost btn-sm thread-remove-media" data-thread-remove="${index}">✕</button></div></div></div>`.trim();
     const first = div.firstChild;
     if (first && threadContainer) { threadContainer.appendChild(first); wireThreadPostEvents(index); reIndexThreads(); }
 });
@@ -2020,11 +2066,13 @@ window.addEventListener('message', (event: MessageEvent) => {
 
             case 'status':
                 toast(String(msg.status || ''), (msg.type as 'success' | 'error' | 'warning' | 'info') || 'info');
-                if (msg.type === 'error') {
+                if (msg.type === 'error' || msg.unlock) {
                     setComposerLocked(false);
                     ['btn-share', 'btn-publish-blog', 'btn-publish-blog-devto', 'btn-read-md-file', 'btn-dotshare-ai', 'btn-generate-ai'].forEach(id => setBtnLoading(id, false));
                     const tBtn = get<HTMLButtonElement>('btn-share-thread');
                     if (tBtn) { tBtn.classList.remove('loading'); tBtn.disabled = false; tBtn.textContent = '🚀 Share Thread'; }
+                    updateShareBtn();
+                    updateThreadShareBtn();
                     resetBlogPublishUi();
                     resetDotShareAiModalBtn();
 
@@ -2059,131 +2107,62 @@ window.addEventListener('message', (event: MessageEvent) => {
                 break;
             }
 
-            case 'fileUploaded':
-            case 'mediaSelected': {
-                if (!msg.mediaPath) break;
+            case 'fileUploaded': {
+                const id = String(msg.uploadId || '');
+                const file = pendingFiles.get(id);
+                if (!file || !msg.mediaPath) break; // Removed while it was being added.
+                pendingFiles.delete(id);
                 const path = String(msg.mediaPath);
-
-                if (msg.placeholderRef === 'COVER_IMAGE') {
+                if (file.placeholder === COVER) {
                     const coverInput = get<HTMLInputElement>('blog-cover-image');
-                    if (coverInput) {
-                        coverInput.value = path;
-                        coverInput.dispatchEvent(new Event('input')); // Trigger any input listeners
-                    }
+                    if (coverInput) { coverInput.value = path; coverInput.dispatchEvent(new Event('input')); }
                     const btn = get<HTMLButtonElement>('btn-upload-cover');
                     if (btn) btn.textContent = '📤 Upload';
                     toast('Cover image uploaded successfully!', 'success');
-                    break;
-                }
-
-                const name = String(msg.fileName || 'File');
-                const size = msg.fileSize ? Number(msg.fileSize) : 0;
-                const isLarge = size > 2 * 1024 * 1024;
-                const warn = isLarge ? ' ⚠️ (Auto-compressed)' : '';
-                if (msg.threadIndex !== undefined) {
-                    const idx = Number(msg.threadIndex);
-                    if (threadPosts[idx]) {
-                        if (!threadPosts[idx].mediaFilePaths) threadPosts[idx].mediaFilePaths = [];
-                        const MAX = 4;
-                        if (threadPosts[idx].mediaFilePaths.length >= MAX) { toast(`⚠️ Post ${idx + 1} already has ${MAX} images. Extra skipped.`, 'warning'); }
-                        else threadPosts[idx].mediaFilePaths.push(path);
-                    }
-                    const preview = document.querySelector<HTMLElement>(`[data-thread-preview="${idx}"]`);
-                    const nameEl  = document.querySelector<HTMLElement>(`[data-thread-preview="${idx}"] .thread-media-name`);
-                    if (preview) preview.style.display = 'flex';
-                    if (nameEl) { const c = threadPosts[idx]?.mediaFilePaths.length ?? 0; nameEl.textContent = c === 1 ? name + warn : `${c} files selected`; }
-                    updateThreadShareBtn();
+                } else if (file.placeholder) {
+                    finishInArticle(file.placeholder, path);
                 } else {
-                    if (!activeMediaPaths) activeMediaPaths = [];
-                    activeMediaPaths.push(path);
-                    renderMediaGrid();
-                    const preview = get('media-preview');
-                    const ci      = get('media-count-info');
-                    if (preview) preview.style.display = 'block';
-                    if (ci) {
-                        const count = activeMediaPaths.length;
-                        const sizeStr = size ? ` (${size < 1048576 ? (size / 1024).toFixed(1) + ' KB' : (size / 1048576).toFixed(1) + ' MB'}${warn})` : '';
-                        ci.textContent = count === 1 ? name + sizeStr : `${count} files selected`;
-                    }
-                    if (isLarge && activeMediaPaths.length === 1) toast('Image > 2MB. It will be auto-compressed.', 'info', 6000);
-
-                    // Insert markdown image link into active text area ONLY for blog writers
-                    if (scheduleMode === 'blog') {
-                        const activeEditor = get<HTMLTextAreaElement>('blog-body');
-                        if (activeEditor) {
-                            const altPlaceholder = 'Image description';
-                            const mdLink = `\n![${altPlaceholder}](${path})\n`;
-
-                            // If a drag-and-drop placeholder exists, replace it in-place
-                            const dndRef = msg.placeholderRef ? String(msg.placeholderRef) : null;
-                            const dndMd  = dndRef ? `\n${dndRef}\n` : null;
-                            let insertIndex: number;
-
-                            if (dndMd && activeEditor.value.includes(dndMd)) {
-                                // Replace placeholder and mark where alt text starts
-                                insertIndex = activeEditor.value.indexOf(dndMd) + 2; // +2 for '\n!'
-                                activeEditor.value = activeEditor.value.replace(dndMd, mdLink);
-                            } else {
-                                // Regular button upload — append at end
-                                insertIndex = activeEditor.value.length + 2;
-                                activeEditor.value += mdLink;
-                            }
-
-                            activeEditor.dispatchEvent(new Event('input'));
-
-                            // 🪄 Auto-select "Image description" so the user types over it instantly
-                            activeEditor.focus();
-                            const selStart = insertIndex + 2; // skip '!['
-                            activeEditor.setSelectionRange(selStart, selStart + altPlaceholder.length);
-
-                            toast('Image uploaded! Type a description for SEO 🔍', 'success', 5000);
-                        }
-                    } else {
-                        toast('Image attached to post! 📸', 'success');
-                    }
+                    addAttachment(path, { name: file.name, size: Number(msg.fileSize || 0), preview: file.preview }, file.card);
                 }
                 break;
             }
 
+            case 'uploadFailed':
+                dropPending(String(msg.uploadId || ''));
+                break;
+
+            case 'videoSelected': {
+                const path = String(msg.mediaPath || '');
+                if (!path) break;
+                const card = msg.threadIndex === undefined ? undefined
+                    : document.querySelector<HTMLElement>(`.thread-post[data-thread-index="${Number(msg.threadIndex)}"]`);
+                if (card !== null) addAttachment(path, { name: String(msg.fileName || baseName(path)), size: Number(msg.fileSize || 0) }, card);
+                break;
+            }
+
+            // Files already on this computer, such as a CodeSnap.
             case 'mediaAttached': {
-                const files = msg.mediaFiles as Array<{ mediaPath: string; fileName: string; fileSize?: number }> | undefined;
-                if (files && files.length > 0) {
-                    const MAX = 4; // الحد الأقصى للصور
-                    const toAdd = files.slice(0, MAX - activeMediaPaths.length);
-                    
-                    toAdd.forEach(f => {
-                        // بنضيف الصورة للمصفوفة
-                        activeMediaPaths.push(f.mediaPath);
-                        
-                        // لو إحنا في البلوج (Dev.to)، بنعملها Insert جوه الـ Markdown
-                        if (scheduleMode === 'blog') {
-                            const activeEditor = get<HTMLTextAreaElement>('blog-body');
-                            if (activeEditor) {
-                                const altPlaceholder = f.fileName || 'CodeSnap';
-                                const mdLink = `\n![${altPlaceholder}](${f.mediaPath})\n`;
-                                const insertIndex = activeEditor.selectionStart !== undefined ? activeEditor.selectionStart : activeEditor.value.length;
-                                activeEditor.value = activeEditor.value.slice(0, insertIndex) + mdLink + activeEditor.value.slice(insertIndex);
-                                activeEditor.dispatchEvent(new Event('input'));
-                            }
-                        }
-                    });
-                    
-                    // تحديث واجهة المستخدم لعرض الـ Thumbnails
-                    renderMediaGrid();
-                    if (files.length > toAdd.length) toast(`⚠️ Only ${MAX} images allowed. Extra skipped.`, 'warning');
-                    
-                    const preview = get('media-preview');
-                    const ci      = get('media-count-info');
-                    if (preview) preview.style.display = 'block';
-                    if (ci) ci.textContent = activeMediaPaths.length === 1 ? toAdd[0].fileName : `${activeMediaPaths.length} files selected`;
-                    
-                    toast('📸 CodeSnap attached!', 'success');
+                const files = (msg.mediaFiles as Array<{ mediaPath: string; fileName: string; fileSize?: number }> | undefined) ?? [];
+                const isThread = window.__PLATFORM_DATA__?.workspaceType === 'threads';
+                const card = !isThread ? undefined
+                    : activeThreadCard?.isConnected ? activeThreadCard : document.querySelector<HTMLElement>('.thread-post');
+                for (const file of files) {
+                    // An article needs a link, so its image is uploaded first.
+                    if (isArticle) send('uploadLocalImage', { mediaPath: file.mediaPath, uploadId: placeInArticle(file.fileName || 'CodeSnap') });
+                    else if (card !== null) addAttachment(file.mediaPath, { name: file.fileName, size: file.fileSize ?? 0 }, card);
                 }
+                if (files.length && !isArticle) toast('📸 CodeSnap attached!', 'success');
                 break;
             }
 
             case 'mediaRemoved':
                 activeMediaPaths = [];
+                renderAttachments();
+                break;
+
+            case 'draftSaved':
+                // Saving again updates this draft instead of adding another.
+                activeDraftId = String(msg.draftId || '') || undefined;
                 break;
 
             case 'draftsLoaded': {
@@ -2249,9 +2228,19 @@ window.addEventListener('message', (event: MessageEvent) => {
                         const composeBtn = document.querySelector('.inner-sidebar .tab-btn[data-target="view-compose"]') as HTMLButtonElement;
                         if (composeBtn) composeBtn.click();
                     } else {
-                        const postText = get<HTMLTextAreaElement>('post-text');
-                        if (postText) postText.value = d.data.text ?? '';
-                        updateShareBtn();
+                        const text = d.data.text ?? '';
+                        if (window.__PLATFORM_DATA__?.workspaceType === 'threads') {
+                            // Older drafts hold only the joined text.
+                            const posts = d.data.posts ?? text.split(THREAD_SEPARATOR).map((part, i) => ({ text: part, media: i ? [] : d.data.media }));
+                            populateThreadFromParts(posts.map(post => post.text), posts.map(post => post.media ?? []));
+                        } else {
+                            if (textarea) textarea.value = text;
+                            pendingFiles.clear();
+                            activeMediaPaths = [...(d.data.media ?? [])];
+                            updateCharCounter();
+                            renderAttachments();
+                        }
+                        document.querySelector<HTMLButtonElement>('.inner-sidebar .tab-btn[data-target="view-compose"]')?.click();
                         toast('Draft loaded', 'info');
                     }
                 }
@@ -2292,8 +2281,10 @@ interface DraftItem {
     platforms: string[];
     isRemote?: boolean;
     remoteId?: string;
-    data: { bodyMarkdown?: string; text?: string; status?: string };
+    data: { bodyMarkdown?: string; text?: string; status?: string; media?: string[]; posts?: Array<{ text: string; media?: string[] }> };
 }
+
+const THREAD_SEPARATOR = '\n\n---\n\n';
 
 // Track which draft is currently loaded so re-saving updates instead of duplicating
 let activeDraftId: string | undefined;
@@ -2566,10 +2557,7 @@ try {
         toast('Refreshing scheduled posts...', 'info');
     });
 
-    // Settings placeholder
-    document.querySelector('.nav-bottom .tab-btn')?.addEventListener('click', () => {
-        toast('Settings coming soon...', 'info');
-    });
+    document.querySelector('.nav-bottom .tab-btn')?.addEventListener('click', () => send('openSettings'));
     
     // Wire Fetch Remote Drafts button
     const fetchRemoteBtn = get<HTMLButtonElement>('btn-fetch-remote-drafts');
@@ -2613,7 +2601,7 @@ try {
                 type = 'article';
             } else if (window.__PLATFORM_DATA__?.workspaceType === 'threads') {
                 // Combine thread parts
-                text = threadPosts.map(p => p.text).join('\n\n---\n\n');
+                text = threadPosts.map(p => p.text).join(THREAD_SEPARATOR);
             } else {
                 text = get<HTMLTextAreaElement>('post-text')?.value || '';
             }
@@ -2622,6 +2610,7 @@ try {
                 toast('Cannot save an empty draft', 'warning');
                 return;
             }
+            if (pendingFiles.size) { toast('A file is still being added. Save when it is done.', 'warning'); return; }
 
             btn.classList.add('loading');
             (btn as HTMLButtonElement).disabled = true;
@@ -2632,6 +2621,8 @@ try {
             const draftData: {
                 text: string;
                 bodyMarkdown?: string;
+                media?: string[];
+                posts?: Array<{ text: string; media: string[] }>;
                 tags?: string[];
                 description?: string;
                 coverImage?: string;
@@ -2642,6 +2633,12 @@ try {
                 text,
                 bodyMarkdown: type === 'article' ? text : undefined
             };
+
+            if (window.__PLATFORM_DATA__?.workspaceType === 'threads') {
+                draftData.posts = threadPosts.map(post => ({ text: post.text, media: [...post.mediaFilePaths] }));
+            } else if (type === 'social') {
+                draftData.media = [...activeMediaPaths];
+            }
 
             if (type === 'article') {
                 const rawTags = get<HTMLInputElement>('blog-tags')?.value;

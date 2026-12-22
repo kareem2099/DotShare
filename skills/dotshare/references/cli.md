@@ -28,7 +28,7 @@ Files:
 Notes:
 - `--revision` is required on every command that reads or changes a revision: take
   it from the last output.
-- Local images need `DOTSHARE_MEDIA_ROOTS` set to the allowed folders (absolute
+- Local images and videos need `DOTSHARE_MEDIA_ROOTS` set to the allowed folders (absolute
   paths, separated by `:` on Linux and macOS, `;` on Windows) in the environment that
   runs the command.
 - Write the JSON files with a real JSON encoder, not `echo`, so newlines and quotes in

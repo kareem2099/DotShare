@@ -7,6 +7,7 @@ import { AccountStore } from './accounts';
 import { DOTSUITE_CORE_API_URL } from '../constants';
 import { fingerprints, OperationJournal, Operation } from './journal';
 import { characterCount } from './preview';
+import { IMAGE_TYPES } from '../platforms/media';
 import { PLATFORM_CONFIGS } from '../platforms/platform-config';
 import { scheduleSchema, requestIdSchema, Platform } from './schema';
 import { safeError } from './publisher';
@@ -75,8 +76,7 @@ function scheduledId(data: unknown): string | undefined {
     return typeof id === 'string' || typeof id === 'number' ? String(id) : undefined;
 }
 
-const CLOUD_IMAGE_MAX = 5 * 1024 * 1024;
-const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
+export const CLOUD_IMAGE_MAX = 5 * 1024 * 1024;
 
 export interface XUsage { month: string; budget_micros: number; spent_micros: number; reserved_micros: number; remaining_micros: number; posts_today: number; daily_post_limit: number; prices: { post_micros: number; post_with_link_micros: number; media_micros: number } }
 export interface XPublishResponse { status: 'published' | 'needs_review' | 'failed'; charged_micros: number; posts: { status: string; x_post_id?: string; url?: string; error?: string; charged_micros: number }[]; usage: XUsage }
@@ -192,7 +192,7 @@ export class AgentCloud {
     /** Uploads a local image to DotSuite storage for scheduled posts; returns its public HTTPS URL. */
     async uploadImage(file: string): Promise<string> {
         const bytes = fs.readFileSync(file);
-        if (bytes.length > CLOUD_IMAGE_MAX) throw new Error(`${path.basename(file)} is over 5 MB, the DotSuite upload limit for scheduled images.`);
+        if (bytes.length > CLOUD_IMAGE_MAX) throw new Error(`${path.basename(file)} is over 5 MB, the DotSuite upload limit.`);
         const form = new FormData();
         form.append('file', new Blob([bytes], { type: IMAGE_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream' }), path.basename(file));
         const response = await this.http.post('/v1/media/upload', form, this.auth());
