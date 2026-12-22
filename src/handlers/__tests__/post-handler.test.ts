@@ -61,6 +61,17 @@ describe('Discord', () => {
         expect(statuses()).toEqual([expect.objectContaining({ type: 'error', status: expect.stringContaining('webhook not configured') })]);
     });
 
+    it('says plainly when the platform could not be reached', async () => {
+        secrets.set('discordWebhook', 'https://discord.com/api/webhooks/1/abc');
+        const attempts = ['ETIMEDOUT', 'ENETUNREACH'].map(code => Object.assign(new Error(`connect ${code} 1.2.3.4:443`), { code, syscall: 'connect' }));
+        jest.mocked(shareToDiscord).mockRejectedValueOnce(Object.assign(new Error('connect ETIMEDOUT'), { cause: { errors: attempts } }));
+        await handler.handleMessage(share);
+        const [status] = statuses();
+        expect(status.status).toContain("Discord couldn't be reached: the connection to the server timed out before it opened. Nothing was posted");
+        expect(status.status).not.toContain('1.2.3.4');
+        expect(commands()).not.toContain('shareComplete');
+    });
+
     it('reports and records a failed post', async () => {
         secrets.set('discordWebhook', 'https://discord.com/api/webhooks/1/abc');
         jest.mocked(shareToDiscord).mockRejectedValueOnce(new Error('Unknown Webhook'));

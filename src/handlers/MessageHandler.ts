@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { DOTSUITE_CONNECT_URL, DOTSUITE_WEB_URL } from '../constants';
+import { DOTSUITE_CONNECT_URL } from '../constants';
 import * as path from 'path';
 import * as fs from 'fs';
 import { HistoryService } from '../services/HistoryService';
@@ -15,6 +15,7 @@ import { DraftsService } from '../services/DraftsService';
 import { DotShareAuth } from '../services/DotShareAuth';
 import { IMAGE_TYPES, mediaKind } from '../platforms/media';
 import { SchedulerClient } from '../services/SchedulerClient';
+import { openDotSuiteLogin, openSignIn } from '../utils/editor-link';
 import axios from 'axios';
 import { openArticlePreviewLink } from '../services/PreviewLinkService';
 
@@ -109,12 +110,16 @@ export class MessageHandler {
                         this.sendError(`DotShare: Unknown OAuth platform "${platform}"`);
                         return;
                     }
-                    const scheme = vscode.env.uriScheme;
-                    const authUrl = `${DOTSUITE_CONNECT_URL}/${platform}?scheme=${encodeURIComponent(scheme)}`;
+                    const authUrl = `${DOTSUITE_CONNECT_URL}/${platform}?scheme=${encodeURIComponent(vscode.env.uriScheme)}`;
                     Logger.info(`[MessageHandler] DotShare: Opening OAuth for ${platform} → ${authUrl}`);
-                    vscode.env.openExternal(vscode.Uri.parse(authUrl));
+                    await openSignIn(authUrl);
                     break;
                 }
+
+                case 'openSettings':
+                    // The accounts and keys are in DotShare's own sidebar.
+                    await vscode.commands.executeCommand('dotshareView.focus');
+                    break;
 
                 case 'openFullWebview': {
                     const page = (message.action === 'analytics' || message.page === 'analytics') ? 'analytics' : 'post';
@@ -257,11 +262,7 @@ export class MessageHandler {
                 }
 
                 case 'connectToDashboard': {
-                    const BASE_URL = DOTSUITE_WEB_URL;
-                    const scheme = vscode.env.uriScheme;
-                    const loginUrl = `${BASE_URL}/en/login?intent=vscode&scheme=${scheme}`;
-                    Logger.info(`[MessageHandler] Opening dashboard login: ${loginUrl}`);
-                    vscode.env.openExternal(vscode.Uri.parse(loginUrl));
+                    await openDotSuiteLogin();
                     break;
                 }
 
@@ -308,10 +309,7 @@ export class MessageHandler {
                 Logger.info("[MessageHandler] No API token found, skipping profile fetch.");
                 vscode.window.showInformationMessage("Please log in to view your profile and connect your accounts.", "Log In").then(selection => {
                     if (selection === "Log In") {
-                        const BASE_URL = DOTSUITE_WEB_URL;
-                        const scheme = vscode.env.uriScheme;
-                        const loginUrl = `${BASE_URL}/en/login?intent=vscode&scheme=${scheme}`;
-                        vscode.env.openExternal(vscode.Uri.parse(loginUrl));
+                        void openDotSuiteLogin();
                     }
                 });
                 this.view.webview.postMessage({ command: 'LOGOUT_SUCCESS' });

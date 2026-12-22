@@ -615,11 +615,12 @@ not platform credentials or full post bodies.
   `not_sent` and the operation is `failed` (draft status `Failed`), with a plain reason
   in each account's `error`. Publishing again with the **same** requestId retries only
   those accounts and continues a thread after its last published part (Mastodon,
-  Bluesky and X with your own token; a partial Telegram, LinkedIn first comment or
-  Discord delivery stays `needs_review`). A `Failed` draft that posted nothing anywhere
+  Bluesky and X with your own token; a partial LinkedIn first comment or Discord
+  delivery stays `needs_review`). A `Failed` draft that posted nothing anywhere
   can also be edited, previewed again and published with a new requestId.
-- Every request that creates a post times out after 60 seconds, and each media upload
-  after 5 minutes, so a dead connection can't hang a publish.
+- Every request that creates a post times out after 60 seconds. Each media upload gets
+  at least 5 minutes, and more for a large file, so a dead connection can't hang a
+  publish. Bluesky and Mastodon can also take a few minutes to process a video.
 - To intentionally publish the same content again, provide a new user-authorized ID.
 - `operation <requestId>` and `history` recover local results. Credentials must be
   available for all target accounts before the first publication starts.

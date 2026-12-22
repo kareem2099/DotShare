@@ -1,6 +1,5 @@
 import * as vscode from 'vscode';
 import { formatXCharge, isXViaDotSuite, publishXViaDotSuite } from '../services/XViaDotSuite';
-import { DOTSUITE_WEB_URL } from '../constants';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -39,6 +38,8 @@ import { shareToDevTo } from '../platforms/devto';
 
 import { parseFrontMatter } from '../utils/frontmatter-parser';
 import { resolveThreadMedia } from '../utils/thread-media';
+import { connectionProblem, failure } from '../platforms/delivery';
+import { openDotSuiteLogin } from '../utils/editor-link';
 import { IMAGE_TYPES, assertMedia, hasVideoExtension } from '../platforms/media';
 import { validateDevTo } from '../utils/blog-validator';
 import { DraftsService } from '../services/DraftsService';
@@ -853,10 +854,7 @@ export class PostHandler {
             });
 
             // Open the DotSuite web app login page with VS Code intent
-            const BASE_URL = DOTSUITE_WEB_URL;
-            const scheme = vscode.env.uriScheme;
-            const DOTSUITE_LOGIN_URL = `${BASE_URL}/en/login?intent=vscode&scheme=${scheme}`;
-            await vscode.env.openExternal(vscode.Uri.parse(DOTSUITE_LOGIN_URL));
+            await openDotSuiteLogin();
 
             // Note: Scheduling will resume after the user logs in and the extension URI handler catches the token
             return;
@@ -905,10 +903,7 @@ export class PostHandler {
                     action
                 ).then(selection => {
                     if (selection === action) {
-                        const BASE_URL = DOTSUITE_WEB_URL;
-                        const scheme = vscode.env.uriScheme;
-                        const DOTSUITE_LOGIN_URL = `${BASE_URL}/en/login?intent=vscode&scheme=${scheme}`;
-                        vscode.env.openExternal(vscode.Uri.parse(DOTSUITE_LOGIN_URL));
+                        void openDotSuiteLogin();
                     }
                 });
                 // Send specific missing platforms message to webview toast
@@ -1066,7 +1061,7 @@ export class PostHandler {
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             if (postId) this.historyService.recordShare(postId, 'linkedin', false, errorMessage);
-            throw new Error(`Error sharing to LinkedIn: ${errorMessage}`);
+            throw failure(`Error sharing to LinkedIn: ${errorMessage}`, error);
         }
     }
 
@@ -1094,7 +1089,7 @@ export class PostHandler {
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             if (postId) this.historyService.recordShare(postId, 'telegram', false, errorMessage);
-            throw new Error(`Error sharing to Telegram: ${errorMessage}`);
+            throw failure(`Error sharing to Telegram: ${errorMessage}`, error);
         }
     }
 
@@ -1114,7 +1109,7 @@ export class PostHandler {
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             if (postId) this.historyService.recordShare(postId, 'discord', false, errorMessage);
-            throw new Error(`Error sharing to Discord: ${errorMessage}`);
+            throw failure(`Error sharing to Discord: ${errorMessage}`, error);
         }
     }
 
@@ -1136,7 +1131,7 @@ export class PostHandler {
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             if (postId) this.historyService.recordShare(postId, 'x', false, errorMessage);
-            throw new Error(`Error sharing to X: ${errorMessage}`);
+            throw failure(`Error sharing to X: ${errorMessage}`, error);
         }
     }
 
@@ -1157,7 +1152,7 @@ export class PostHandler {
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             if (postId) this.historyService.recordShare(postId, 'bluesky', false, errorMessage);
-            throw new Error(`Error sharing to Bluesky: ${errorMessage}`);
+            throw failure(`Error sharing to Bluesky: ${errorMessage}`, error);
         }
     }
 
@@ -1177,7 +1172,7 @@ export class PostHandler {
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             if (postId) this.historyService.recordShare(postId, 'mastodon', false, errorMessage);
-            throw new Error(`Error sharing to Mastodon: ${errorMessage}`);
+            throw failure(`Error sharing to Mastodon: ${errorMessage}`, error);
         }
     }
 
@@ -1241,7 +1236,7 @@ export class PostHandler {
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             if (postId) this.historyService.recordShare(postId, 'devto', false, errorMessage);
-            throw new Error(`Error sharing to Dev.to: ${errorMessage}`);
+            throw failure(`Error sharing to Dev.to: ${errorMessage}`, error);
         }
     }
 
@@ -1317,7 +1312,11 @@ export class PostHandler {
                 successCount++;
             } catch (error: unknown) {
                 const errorMessage = error instanceof Error ? error.message : String(error);
-                errors.push(`${platform}: ${errorMessage}`);
+                // A thread that stopped partway did post something; its message says how much.
+                const offline = /already published/.test(errorMessage) ? undefined : connectionProblem(error);
+                errors.push(offline
+                    ? `${PLATFORM_CONFIGS[platform]?.name ?? platform} couldn't be reached: ${offline}. Nothing was posted; check your internet connection and share again.`
+                    : `${platform}: ${errorMessage}`);
                 Logger.error(`[PostHandler] Error sharing to ${platform}:`, error);
                 if (postId) {
                     this.historyService.recordShare(

@@ -1,4 +1,4 @@
-import type * as vscode from 'vscode';
+import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -58,4 +58,9 @@ it('uploads a CodeSnap for an article, and nothing that is not an image', async 
         expect(upload).toHaveBeenCalledTimes(1);
         expect(answers().map(m => m.command)).toEqual(['fileUploaded', 'uploadFailed']);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('opens the accounts sidebar from the gear', async () => {
+    await handler.handleMessage({ command: 'openSettings' });
+    expect(vscode.commands.executeCommand).toHaveBeenCalledWith('dotshareView.focus');
 });

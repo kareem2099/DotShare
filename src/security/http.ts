@@ -1,5 +1,9 @@
 import axios from 'axios';
+import * as net from 'net';
 import { rememberSecret } from './redaction';
+
+/** Time for each server address to answer before the next is tried. */
+const CONNECT_ATTEMPT_MS = 2500;
 
 let installed = false;
 /**
@@ -9,6 +13,9 @@ let installed = false;
 export function hardenHttp(): void {
     axios.defaults.maxRedirects = 0;
     axios.defaults.timeout = 30000;
+    // Node gives each address 250 ms by default, so on a slow connection every address
+    // "times out" and nothing can be posted. Other extensions share this setting: only raise it.
+    if (net.getDefaultAutoSelectFamilyAttemptTimeout?.() < CONNECT_ATTEMPT_MS) net.setDefaultAutoSelectFamilyAttemptTimeout(CONNECT_ATTEMPT_MS);
     if (installed) return;
     installed = true;
     axios.interceptors.request.use(config => {

@@ -2557,10 +2557,7 @@ try {
         toast('Refreshing scheduled posts...', 'info');
     });
 
-    // Settings placeholder
-    document.querySelector('.nav-bottom .tab-btn')?.addEventListener('click', () => {
-        toast('Settings coming soon...', 'info');
-    });
+    document.querySelector('.nav-bottom .tab-btn')?.addEventListener('click', () => send('openSettings'));
     
     // Wire Fetch Remote Drafts button
     const fetchRemoteBtn = get<HTMLButtonElement>('btn-fetch-remote-drafts');

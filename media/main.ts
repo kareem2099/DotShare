@@ -219,6 +219,9 @@ function updateOAuthButtons(tokenMap: Record<string, boolean | undefined>): void
         const disconnectBtn = getEl(`oauthDisconnect_${platform}`);
         if (connectBtn) connectBtn.style.display = hasToken ? 'none' : 'inline-flex';
         if (disconnectBtn) disconnectBtn.style.display = hasToken ? 'inline-block' : 'none';
+        // A saved token can have expired, so it can be replaced without disconnecting first.
+        const againBtn = getEl(`oauthConnect_${platform}_again`);
+        if (againBtn) againBtn.style.display = hasToken ? 'inline-flex' : 'none';
     });
 }
 

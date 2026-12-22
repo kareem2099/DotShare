@@ -97,3 +97,11 @@ export function notSentReason(error: unknown): string | undefined {
     }
     return undefined;
 }
+
+/** Why the platform couldn't be reached at all; undefined when it answered, or when something may have been posted. */
+export function connectionProblem(error: unknown): string | undefined {
+    for (let value = object(error), depth = 0; value && depth < 8; value = object(value.cause), depth++) {
+        if (value.response) return undefined;
+    }
+    return notSentReason(error);
+}

@@ -150,7 +150,7 @@ export class PostPlanner {
                 if (addFooter) result.warnings.push(`${id}: the account's saved footer was added${parts.length > 1 ? ' to the last post' : ''}. Use addFooter: false to leave it out.`);
                 const posts = parts.map(part => {
                     if (!part.text.trim() && !part.media.length) throw new Error('An empty post cannot be published.');
-                    if (part.media.length > maxMedia) throw new Error(`At most ${maxMedia} images are supported per post.`);
+                    if (part.media.length > maxMedia) throw new Error(`At most ${maxMedia} media file${maxMedia === 1 ? '' : 's'} per post.`);
                     const characters = characterCount(part.text, account.platform);
                     if (characters > limit) throw new Error(`Post has ${characters} characters; limit is ${limit}. Enable autoSplit for supported platforms.`);
                     if (account.platform === 'bluesky' && !part.text.trim()) throw new Error('Bluesky posts require text.');
