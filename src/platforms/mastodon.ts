@@ -3,8 +3,9 @@ import FormData from 'form-data';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Logger } from '../utils/Logger';
+import { mediaKind } from './media';
 import { PublicationObserver, PublicationReceipt } from './runtime';
-import { POST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, beforePublishing, failure } from './delivery';
+import { POST_TIMEOUT_MS, uploadTimeout, beforePublishing, failure } from './delivery';
 
 export interface MastodonPostData {
     text: string | string[];  // string[] = pre-split thread chunks from UI
@@ -14,9 +15,12 @@ export interface MastodonPostData {
     alreadyPosted?: PublicationReceipt[];
 }
 
-interface InstanceLimits {
+export interface InstanceLimits {
     maxChars: number;
     maxMedia: number;
+    /** Largest files this server takes, when it says so. */
+    imageBytes?: number;
+    videoBytes?: number;
 }
 
 const DEFAULT_LIMITS: InstanceLimits = { maxChars: 500, maxMedia: 4 };
@@ -29,7 +33,7 @@ const URL_REGEX = /https?:\/\/\S+/gi;
 const THREAD_SUFFIX_RESERVE = 10;
 
 const MEDIA_POLL_INTERVAL_MS = 1000;
-const MEDIA_POLL_ATTEMPTS = 60;
+const MEDIA_PROCESSING_TIMEOUT_MS = 10 * 60 * 1000;
 
 /**
  * Validate a user-supplied instance address and reduce it to its origin.
@@ -114,11 +118,15 @@ export async function fetchInstanceLimits(instance: string): Promise<InstanceLim
     try {
         const response = await axios.get(`${instance}/api/v2/instance`, { maxRedirects: 0, timeout: 10000 });
         const statuses = response.data?.configuration?.statuses;
+        const media = response.data?.configuration?.media_attachments;
+        const bytes = (value: unknown): number | undefined => Number.isSafeInteger(value) && (value as number) > 0 ? value as number : undefined;
         return {
             maxChars: Number.isSafeInteger(statuses?.max_characters) && statuses.max_characters >= 32 && statuses.max_characters <= 100000
                 ? statuses.max_characters : DEFAULT_LIMITS.maxChars,
             maxMedia: Number.isSafeInteger(statuses?.max_media_attachments) && statuses.max_media_attachments >= 0 && statuses.max_media_attachments <= 50
                 ? statuses.max_media_attachments : DEFAULT_LIMITS.maxMedia,
+            imageBytes: bytes(media?.image_size_limit),
+            videoBytes: bytes(media?.video_size_limit),
         };
     } catch (error: unknown) {
         Logger.warn('Mastodon: could not read instance limits, using defaults:', getApiError(error));
@@ -126,19 +134,36 @@ export async function fetchInstanceLimits(instance: string): Promise<InstanceLim
     }
 }
 
-async function waitForMediaProcessing(instance: string, mediaId: string, auth: AxiosRequestConfig): Promise<void> {
-    for (let attempt = 0; attempt < MEDIA_POLL_ATTEMPTS; attempt++) {
-        await new Promise(resolve => setTimeout(resolve, MEDIA_POLL_INTERVAL_MS));
-        // 206 means the server is still processing the file.
-        const response = await axios.get(`${instance}/api/v1/media/${encodeURIComponent(mediaId)}`, auth);
-        if (response.status === 200) return;
+/** Throws when this server takes smaller files than most. Mastodon counts GIFs as images. */
+export function assertInstanceSize(file: string, limits: InstanceLimits): void {
+    const video = mediaKind(file) === 'video';
+    const maximum = video ? limits.videoBytes : limits.imageBytes;
+    if (maximum && fs.statSync(file).size > maximum) {
+        throw new Error(`This Mastodon server accepts ${video ? 'videos' : 'images'} up to ${Math.floor(maximum / 1024 / 1024 * 10) / 10} MB.`);
     }
-    throw new Error('Timed out waiting for Mastodon to process media');
+}
+
+async function waitForMediaProcessing(instance: string, mediaId: string, auth: AxiosRequestConfig): Promise<void> {
+    const deadline = Date.now() + MEDIA_PROCESSING_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, MEDIA_POLL_INTERVAL_MS));
+        try {
+            // 206 means the server is still processing the file.
+            const response = await axios.get(`${instance}/api/v1/media/${encodeURIComponent(mediaId)}`, { ...auth, timeout: POST_TIMEOUT_MS });
+            if (response.status === 200) return;
+        } catch (error) {
+            const status = (error as { response?: { status?: number } }).response?.status;
+            if (status !== undefined && status < 500 && status !== 429) throw error;
+            // Anything else is temporary: ask again until the deadline.
+        }
+    }
+    throw new Error('Mastodon is still processing the media, so nothing was posted. Try again later.');
 }
 
 async function uploadMedia(instance: string, filePath: string, auth: AxiosRequestConfig): Promise<string> {
     const formData = new FormData();
-    formData.append('file', fs.readFileSync(filePath), {
+    const bytes = fs.readFileSync(filePath);
+    formData.append('file', bytes, {
         filename: path.basename(filePath),
         contentType: getMimeType(filePath),
     });
@@ -146,7 +171,7 @@ async function uploadMedia(instance: string, filePath: string, auth: AxiosReques
     const response = await axios.post(`${instance}/api/v2/media`, formData, {
         ...auth,
         headers: { ...auth.headers, ...formData.getHeaders() },
-        timeout: UPLOAD_TIMEOUT_MS,
+        timeout: uploadTimeout(bytes.length),
     });
 
     const mediaId = String(response.data.id);
@@ -196,8 +221,9 @@ export async function shareToMastodon(instanceUrl: string, accessToken: string, 
             // A failed upload aborts the post rather than publishing it without its images.
             const mediaIds = await beforePublishing(async () => {
                 if ((currentPost.media?.length || 0) > limits.maxMedia) throw new Error(`This instance accepts at most ${limits.maxMedia} attachments.`);
+                for (const filePath of currentPost.media || []) assertInstanceSize(filePath, limits);
                 const ids: string[] = [];
-                for (const filePath of (currentPost.media || []).slice(0, limits.maxMedia)) ids.push(await uploadMedia(instance, filePath, auth));
+                for (const filePath of currentPost.media || []) ids.push(await uploadMedia(instance, filePath, auth));
                 return ids;
             });
 

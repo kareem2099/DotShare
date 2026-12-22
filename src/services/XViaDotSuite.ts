@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto';
 import { DotShareAuth } from './DotShareAuth';
 import { SchedulerClient } from './SchedulerClient';
 import { secureFetch } from '../security/http';
+import { IMAGE_TYPES } from '../platforms/media';
 
 /**
  * X connected through DotSuite: the X token stays on the DotSuite server, and
@@ -22,8 +23,6 @@ export interface XPublishResult { urls: string[]; chargedMicros: number; remaini
 
 const usd = (micros: number): string => `$${(micros / 1_000_000).toFixed(micros % 10_000 === 0 ? 2 : 3)}`;
 export const formatXCharge = (r: XPublishResult): string => `X charged ${usd(r.chargedMicros)} · ${usd(r.remainingMicros)} left this month`;
-
-const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 
 /** Publishes a post or thread to X through DotSuite. Throws with a readable message. */
 export async function publishXViaDotSuite(context: vscode.ExtensionContext, parts: XPart[]): Promise<XPublishResult> {

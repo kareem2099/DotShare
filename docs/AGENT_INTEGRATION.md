@@ -568,17 +568,17 @@ is published to. Character counts for combined emoji on X/Bluesky are conservati
 | Agent media support | Limits |
 | --- | --- |
 | Local images | PNG/JPEG; WebP also on Bluesky, Mastodon and Discord |
-| Size | 1,000,000 bytes/image on Bluesky; 8 MiB/image otherwise, subject to platform limits |
+| Size | 2,000,000 bytes/image on Bluesky; 5 MiB on X (GIFs too, through DotSuite); 8 MiB otherwise, subject to platform and Mastodon server limits |
 | Images/post | X/Bluesky/Mastodon up to 4 (Mastodon also checks instance limits); LinkedIn 1; Telegram/Discord 10 |
-| Video (MP4/MOV) | X 512 MB, LinkedIn 200 MB, Mastodon 99 MB (WebM too), Telegram 50 MB, Discord 10 MB (WebM too); not Bluesky |
+| Video (MP4/MOV) | X 512 MB, LinkedIn 200 MB, Mastodon 99 MB (WebM too), Bluesky 95 MB, Telegram 50 MB, Discord 10 MB (WebM too) |
 | GIF | X 15 MB, Mastodon 16 MB, Telegram 50 MB, Discord 10 MB; not LinkedIn or Bluesky |
-| Mixing | On X and Mastodon a video or GIF must be the post's only media |
-| Telegram | Caption limited to 1,024 characters; multiple files are sent as separate messages, caption on first |
+| Mixing | On X, Bluesky and Mastodon a video or GIF must be the post's only media; on Telegram a GIF can't join an album |
+| Telegram | Caption limited to 1,024 characters; 2–10 files are sent as one album |
 | Dev.to | Public HTTPS image URLs; local files are rejected |
 
 Files are identified by their first bytes and extension. X videos and GIFs use the v2
-chunked upload and wait for X to finish processing before posting; Mastodon waits
-for its own processing. Bluesky turns `@handle.domain` into a mention when the handle
+chunked upload and wait for X to finish processing before posting; Mastodon and
+Bluesky videos wait for processing too. Bluesky needs a confirmed email address for videos. Bluesky turns `@handle.domain` into a mention when the handle
 resolves; other handles stay plain text.
 
 ## Post stats

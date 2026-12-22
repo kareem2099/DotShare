@@ -13,6 +13,7 @@ import { Logger } from '../utils/Logger';
 import { TokenManager } from '../services/TokenManager';
 import { DraftsService } from '../services/DraftsService';
 import { DotShareAuth } from '../services/DotShareAuth';
+import { IMAGE_TYPES, mediaKind } from '../platforms/media';
 import { SchedulerClient } from '../services/SchedulerClient';
 import axios from 'axios';
 import { openArticlePreviewLink } from '../services/PreviewLinkService';
@@ -34,7 +35,7 @@ export class MessageHandler {
         private context: vscode.ExtensionContext,
         historyService: HistoryService,
         analyticsService: AnalyticsService,
-        mediaService: MediaService
+        private mediaService: MediaService
     ) {
         // Initialize sub-handlers
         this.draftsService = new DraftsService(context.globalState);
@@ -126,12 +127,16 @@ export class MessageHandler {
                     vscode.commands.executeCommand('dotshare.codeSnap');
                     break;
 
-                case 'selectMediaFiles':
-                    await this.handleSelectMediaFiles();
+                case 'selectVideo':
+                    await this.handleSelectVideo(message);
                     break;
 
                 case 'uploadFile':
                     await this.handleUploadFile(message);
+                    break;
+
+                case 'uploadLocalImage':
+                    await this.handleUploadLocalImage(message);
                     break;
 
                 case 'attachMedia':
@@ -342,105 +347,70 @@ export class MessageHandler {
         }
     }
 
-    private async handleSelectMediaFiles(): Promise<void> {
+    /** Picks a video by path: it can be hundreds of MB, and DotSuite's media storage takes images only. */
+    private async handleSelectVideo(message: Message): Promise<void> {
+        const [uri] = await vscode.window.showOpenDialog({
+            canSelectMany: false,
+            filters: { 'Videos': ['mp4', 'mov', 'webm'] },
+            openLabel: 'Attach Video',
+        }) || [];
+        if (!uri) return;
+        const { size } = await vscode.workspace.fs.stat(uri);
+        this.view.webview.postMessage({
+            command: 'videoSelected', mediaPath: uri.fsPath, fileName: path.basename(uri.fsPath), fileSize: size, threadIndex: message.threadIndex,
+        });
+    }
+
+    /**
+     * An image picked or dropped in the composer. It is kept on this computer; only an
+     * article's image goes to DotSuite's storage (`toCloud`), because Dev.to needs a link.
+     */
+    private async handleUploadFile(message: Message): Promise<void> {
+        await this.attach(message, async () => {
+            const file = message.file as { name: string; size: number; type: string; base64Data: string } | undefined;
+            if (!file || !file.name || !file.base64Data) throw new Error('Invalid file data provided.');
+
+            // Strip any path components and restrict to safe characters
+            const name = file.name
+                .replace(/.*[/\\]/, '')             // strip path traversal
+                .replace(/[^a-zA-Z0-9._-]/g, '_')  // replace unsafe chars
+                .slice(-64);                       // the end holds the extension
+            const mediaPath = message.toCloud
+                ? await this.uploadToCloud(name, file.base64Data, file.type)
+                : await this.mediaService.saveUploadedFile({ name, base64Data: file.base64Data, size: file.size });
+            return { mediaPath, fileName: file.name, fileSize: file.size };
+        });
+    }
+
+    /** An image already on this computer (a CodeSnap) that an article needs as a link. */
+    private async handleUploadLocalImage(message: Message): Promise<void> {
+        await this.attach(message, async () => {
+            const file = String(message.mediaPath || '');
+            const kind = mediaKind(file);
+            if (kind !== 'image' && kind !== 'gif') throw new Error(`${path.basename(file)} isn't an image.`);
+            const bytes = fs.readFileSync(file);
+            const mediaPath = await this.uploadToCloud(path.basename(file), bytes.toString('base64'), IMAGE_TYPES[path.extname(file).toLowerCase()]);
+            return { mediaPath, fileName: path.basename(file), fileSize: bytes.length };
+        });
+    }
+
+    /** Runs one attachment and always answers the composer, which holds the post until it does. */
+    private async attach(message: Message, run: () => Promise<{ mediaPath: string; fileName: string; fileSize: number }>): Promise<void> {
+        const reference = { uploadId: message.uploadId };
         try {
-            const fileUris = await vscode.window.showOpenDialog({
-                canSelectFiles: true,
-                canSelectFolders: false,
-                canSelectMany: true,
-                filters: {
-                    'Images': ['jpg', 'jpeg', 'png', 'gif'],
-                    'Videos': ['mp4'],
-                    'All supported': ['jpg', 'jpeg', 'png', 'gif', 'mp4']
-                },
-                openLabel: 'Select Media Files from Anywhere'
-            });
-
-            if (fileUris && fileUris.length > 0) {
-                const mediaFiles: Array<{
-                    mediaPath: string;
-                    mediaFilePath: string;
-                    fileName: string;
-                    fileSize: number;
-                }> = [];
-
-                for (const uri of fileUris) {
-                    try {
-                        const stats = await vscode.workspace.fs.stat(uri);
-                        const fileName = path.basename(uri.fsPath);
-                        const fileSize = stats.size;
-
-                        mediaFiles.push({
-                            mediaPath: uri.fsPath,
-                            mediaFilePath: uri.fsPath,
-                            fileName: fileName,
-                            fileSize: fileSize
-                        });
-                    } catch (error: unknown) {
-                        Logger.warn(`[MessageHandler] Could not get stats for ${uri.fsPath}:`, error);
-                    }
-                }
-
-                if (mediaFiles.length > 0) {
-                    this.view.webview.postMessage({
-                        command: 'mediaSelected',
-                        mediaFiles: mediaFiles
-                    });
-
-                    this.sendSuccess(`${mediaFiles.length} file(s) selected successfully!`);
-                }
-            }
+            this.view.webview.postMessage({ command: 'fileUploaded', ...await run(), ...reference });
         } catch (error: unknown) {
-            const errorMessage = error instanceof Error ? error.message : String(error);
-            this.sendError(`Error selecting files: ${errorMessage}`);
+            this.view.webview.postMessage({ command: 'uploadFailed', ...reference });
+            this.sendError(`The file wasn't attached: ${error instanceof Error ? error.message : String(error)}`);
         }
     }
 
-    private async handleUploadFile(message: Message): Promise<void> {
-        try {
-            const file = message.file as { name: string; size: number; type: string; base64Data: string } | undefined;
-
-            if (!file || !file.name || !file.base64Data) {
-                this.sendError('Invalid file data provided.');
-                return;
-            }
-
-            this.view.webview.postMessage({ command: 'status', status: 'Uploading media to Cloudflare R2...', type: 'info' });
-
-            // Sanitize client-supplied values before forwarding to the backend.
-            // The Rust server validates via magic bytes too, but this is defence-in-depth.
-            const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-            const sanitizedType = ALLOWED_TYPES.includes(file.type) ? file.type : 'image/jpeg';
-            // Strip any path components and restrict to safe characters
-            const sanitizedName = (file.name || 'upload')
-                .replace(/.*[/\\]/, '')             // strip path traversal
-                .replace(/[^a-zA-Z0-9._-]/g, '_')  // replace unsafe chars
-                .substring(0, 64);
-
-            const result = await SchedulerClient.uploadMediaBase64(this.context, sanitizedName, file.base64Data, sanitizedType);
-
-
-            if (result.success && result.url) {
-                this.view.webview.postMessage({
-                    command: 'fileUploaded',
-                    mediaPath: result.url,
-                    mediaFilePath: result.url,
-                    fileName: file.name,
-                    fileSize: file.size,
-                    threadIndex: message.threadIndex,
-                    // Echo back so the webview can replace the drag-and-drop placeholder in-place
-                    placeholderRef: message.placeholderRef ?? null
-                });
-
-                this.sendSuccess(`File "${file.name}" uploaded successfully!`);
-            } else {
-                this.sendError(result.message || 'Failed to upload media to server.');
-            }
-
-        } catch (error: unknown) {
-            const errorMessage = error instanceof Error ? error.message : String(error);
-            this.sendError(`Error uploading file: ${errorMessage}`);
-        }
+    private async uploadToCloud(name: string, base64Data: string, type: string): Promise<string> {
+        if (!Object.values(IMAGE_TYPES).includes(type)) throw new Error('Only PNG, JPEG, WebP and GIF images can be used in an article.');
+        this.view.webview.postMessage({ command: 'status', status: 'Uploading the image to DotSuite…', type: 'info' });
+        const result = await SchedulerClient.uploadMediaBase64(this.context, name, base64Data, type);
+        if (!result.success || !result.url) throw new Error(result.message || 'Failed to upload media to server.');
+        return result.url;
     }
 
     private async handleAttachMedia(message: Message): Promise<void> {

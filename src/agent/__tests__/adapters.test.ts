@@ -113,6 +113,27 @@ it('sends Telegram text literally, with a usable message URL and observable rece
     expect(http.post.mock.calls[0][1]).toEqual({ chat_id: '@example', text: '<hello> & world' });
     expect(observer).toHaveBeenCalledWith(result);
 });
+it('sends several files to Telegram as one album with one caption', async () => {
+    http.post.mockResolvedValue({ data: { ok: true, result: [{ message_id: 7 }, { message_id: 8 }] } });
+    const observer = jest.fn();
+    await shareToTelegram({ text: 'Two shots', media: [image, image] }, '123:token', '@example', undefined, undefined, observer);
+    expect(http.post).toHaveBeenCalledTimes(1);
+    expect(String(http.post.mock.calls[0][0])).toMatch(/sendMediaGroup$/);
+    const body = (http.post.mock.calls[0][1] as { getBuffer(): Buffer }).getBuffer().toString('latin1');
+    expect(body).toContain('[{"type":"photo","media":"attach://file0","caption":"Two shots"},{"type":"photo","media":"attach://file1"}]');
+    expect(observer.mock.calls).toEqual([[{ id: '7', url: 'https://t.me/example/7' }]]);
+});
+it('gives a large upload time to finish on a slow connection', async () => {
+    const video = path.join(home, 'long.mp4');
+    fs.writeFileSync(video, Buffer.from('\0\0\0\x18ftypisom'));
+    fs.truncateSync(video, 50 * 1024 * 1024);
+    await shareToTelegram({ text: 'Long', media: [video] }, '123:token', '@example');
+    expect(String(http.post.mock.calls[0][0])).toMatch(/sendVideo$/);
+    expect(http.post.mock.calls[0][2]?.timeout).toBeGreaterThan(400_000);
+    const small = await shareToDiscord('https://discord.com/api/webhooks/123/token', { text: 'Hi', media: [image] }).catch(error => error);
+    expect(small).not.toBeInstanceOf(Error);
+    expect(http.post.mock.calls[1][2]?.timeout).toBe(300_000);
+});
 it('checks Discord credentials without posting a test message', async () => {
     expect(await validateDiscordWebhook('https://discord.com/api/webhooks/123/token')).toBe(true);
     expect(http.get).toHaveBeenCalledTimes(1);

@@ -99,6 +99,8 @@ export default [
                 fetch: 'readonly',
                 HTMLElement: 'readonly',
                 HTMLAnchorElement: 'readonly',
+                HTMLCanvasElement: 'readonly',
+                DragEvent: 'readonly',
                 MouseEvent: 'readonly',
                 Element: 'readonly',
                 HTMLButtonElement: 'readonly',

@@ -107,8 +107,10 @@
                       rows="3"></textarea>
                     <div class="thread-post-actions">
                       <button class="btn btn-ghost btn-sm thread-media-btn" data-thread-media="0">📎 Media</button>
+                      <button class="btn btn-ghost btn-sm thread-video-btn" data-thread-video="0"
+                        title="Attach a video from this computer">🎬 Video</button>
                       <input type="file" class="thread-file-input" data-thread-file="0"
-                        accept="image/jpeg,image/png,image/gif,image/webp,video/mp4" style="display:none;" />
+                        accept="image/jpeg,image/png,image/gif,image/webp" style="display:none;" />
                       <div class="thread-media-preview" data-thread-preview="0" style="display:none;">
                         <span class="thread-media-name"></span>
                         <button class="btn btn-ghost btn-sm thread-remove-media" data-thread-remove="0">✕</button>
@@ -158,9 +160,11 @@
                 <div class="action-bar" style="margin-top:10px;">
                   <button class="btn btn-secondary btn-sm" id="btn-dotshare-ai">✨ DotShare AI</button>
                   <button class="btn btn-ghost btn-sm" id="btn-attach-media">📎 Attach Media</button>
+                  <button class="btn btn-ghost btn-sm" id="btn-attach-video"
+                    title="Attach a video from this computer">🎬 Video</button>
                   <button class="btn btn-ghost btn-sm" id="btn-codesnap" title="Capture code from editor">📸 Add
                     CodeSnap</button>
-                  <input type="file" id="media-file-input" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4"
+                  <input type="file" id="media-file-input" accept="image/jpeg,image/png,image/gif,image/webp"
                     style="display:none;" />
                   <div class="spacer"></div>
                   <button class="btn btn-secondary btn-sm btn-save-draft" style="margin-right:8px;"
@@ -175,10 +179,10 @@
                 <div id="media-preview" style="display:none; margin-top:12px;">
                   <div style="display:flex;align-items:center;gap:8px;">
                     <span>📄</span>
-                    <span id="media-name" style="font-size:12px;flex:1;"></span>
-                    <span id="media-size" style="font-size:11px;color:var(--vscode-descriptionForeground);"></span>
-                    <button class="btn btn-ghost btn-sm" id="btn-remove-media">✕</button>
+                    <span id="media-count-info" style="font-size:12px;flex:1;"></span>
+                    <button class="btn btn-ghost btn-sm" id="btn-remove-all-media" title="Remove all attachments">✕</button>
                   </div>
+                  <div class="media-grid" id="main-media-grid"></div>
                 </div>
               </div>
             </div>

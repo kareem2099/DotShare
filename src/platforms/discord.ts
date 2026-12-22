@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import FormData from 'form-data';
 import { PublicationObserver } from './runtime';
-import { POST_TIMEOUT_MS, failure, markNotSent } from './delivery';
+import { POST_TIMEOUT_MS, uploadTimeout, failure, markNotSent } from './delivery';
 
 export interface DiscordPostData {
     text: string;
@@ -47,7 +47,10 @@ export async function shareToDiscord(webhookUrl: string, postData: DiscordPostDa
         url.searchParams.set('wait', 'true');
         webhookPayload.allowed_mentions = { parse: [] };
         let body: FormData | Record<string, unknown> = webhookPayload;
+        let timeout = POST_TIMEOUT_MS;
         if (localFiles.length) {
+            // The files travel with the message itself.
+            timeout = uploadTimeout(localFiles.reduce((total, file) => total + fs.statSync(file).size, 0));
             const form = new FormData();
             form.append('payload_json', JSON.stringify(webhookPayload));
             localFiles.forEach((file, i) => form.append(`files[${i}]`, fs.readFileSync(file), path.basename(file)));
@@ -56,7 +59,7 @@ export async function shareToDiscord(webhookUrl: string, postData: DiscordPostDa
         posting = true;
         const response = await axios.post(url.href, body, {
             headers: body instanceof FormData ? body.getHeaders() : headers,
-            timeout: POST_TIMEOUT_MS, maxRedirects: 0,
+            timeout, maxRedirects: 0,
         });
         if (!response.data?.id || !response.data?.channel_id) throw new Error('Discord returned no message ID; check the channel before retrying.');
         const messageUrl = `https://discord.com/channels/${response.data.guild_id || '@me'}/${response.data.channel_id}/${response.data.id}`;

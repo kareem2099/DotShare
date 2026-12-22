@@ -3,8 +3,9 @@ import * as path from 'path';
 import { AccountStore } from './accounts';
 import { Platform, PostInput, postSchema } from './schema';
 import { PLATFORM_CONFIGS } from '../platforms/platform-config';
-import { fetchInstanceLimits } from '../platforms/mastodon';
-import { AgentCloud, usd } from './cloud';
+import { assertInstanceSize, fetchInstanceLimits, InstanceLimits } from '../platforms/mastodon';
+import { assertFile, assertMediaMix, mediaKind } from '../platforms/media';
+import { AgentCloud, CLOUD_IMAGE_MAX, usd } from './cloud';
 
 export interface PlannedPart { text: string; media: string[]; characters: number; }
 export interface PlannedTarget { accountId: string; platform: Platform; posts: PlannedPart[]; characterLimit: number; maxMedia: number; firstComment?: string; }
@@ -65,27 +66,6 @@ function configuredMediaRoots(): string[] {
     return (process.env.DOTSHARE_MEDIA_ROOTS || '').split(path.delimiter).filter(root => root.trim());
 }
 
-export type MediaKind = 'image' | 'gif' | 'video';
-const MB = 1024 * 1024;
-/** Largest video each platform accepts from DotShare (Bluesky video isn't supported yet). */
-export const VIDEO_LIMITS: Partial<Record<Platform, number>> = { x: 512 * MB, linkedin: 200 * MB, mastodon: 99 * MB, telegram: 50 * MB, discord: 10 * MB };
-export const GIF_LIMITS: Partial<Record<Platform, number>> = { x: 15 * MB, mastodon: 16 * MB, telegram: 50 * MB, discord: 10 * MB };
-
-/** What a local file really is, from its first bytes and a matching extension; undefined if unsupported. */
-export function mediaKind(file: string): MediaKind | undefined {
-    const header = Buffer.alloc(12);
-    const fd = fs.openSync(file, 'r');
-    try { fs.readSync(fd, header, 0, 12, 0); } finally { fs.closeSync(fd); }
-    const ext = path.extname(file).toLowerCase();
-    if (header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff && ['.jpg', '.jpeg'].includes(ext)) return 'image';
-    if (header.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) && ext === '.png') return 'image';
-    if (header.toString('ascii', 0, 4) === 'RIFF' && header.toString('ascii', 8, 12) === 'WEBP' && ext === '.webp') return 'image';
-    if (header.toString('ascii', 0, 4) === 'GIF8' && ext === '.gif') return 'gif';
-    if (header.toString('ascii', 4, 8) === 'ftyp' && ['.mp4', '.mov'].includes(ext)) return 'video';
-    if (header.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])) && ext === '.webm') return 'video';
-    return undefined;
-}
-
 export class PostPlanner {
     private readonly roots: string[] = [];
     private readonly rootsError?: string;
@@ -128,19 +108,7 @@ export class PostPlanner {
         if (!info.isFile() || info.size < 1) throw new Error('Media must be a non-empty regular file.');
         const kind = mediaKind(file);
         if (!kind) throw new Error('Unsupported file. Use PNG/JPEG images (WebP on Bluesky, Mastodon and Discord), GIFs, or MP4/MOV videos (WebM on Mastodon and Discord).');
-        const ext = path.extname(file).toLowerCase();
-        const label = PLATFORM_CONFIGS[platform]?.name || platform;
-        if (kind === 'image') {
-            if (ext === '.webp' && !['bluesky', 'mastodon', 'discord'].includes(platform)) throw new Error(`${label} doesn't accept WebP. Use PNG or JPEG.`);
-            const maximum = platform === 'bluesky' ? 1000000 : 8 * 1024 * 1024;
-            if (info.size > maximum) throw new Error(`Image must be at most ${maximum} bytes on ${label}.`);
-            return file;
-        }
-        const limits = kind === 'gif' ? GIF_LIMITS : VIDEO_LIMITS;
-        const maximum = limits[platform];
-        if (!maximum) throw new Error(`${label} posts from DotShare support images only${kind === 'gif' ? '; GIFs' : '; videos'} aren't supported there yet.`);
-        if (kind === 'video' && ext === '.webm' && !['mastodon', 'discord'].includes(platform)) throw new Error(`${label} doesn't accept WebM. Use MP4 or MOV.`);
-        if (info.size > maximum) throw new Error(`${kind === 'gif' ? 'GIF' : 'Video'} must be at most ${Math.floor(maximum / (1024 * 1024))} MB on ${label}.`);
+        assertFile(platform, file, kind);
         return file;
     }
 
@@ -158,20 +126,17 @@ export class PostPlanner {
                 if (firstComment !== undefined && account.platform !== 'linkedin') result.warnings.push(`${id}: firstComment is only posted on LinkedIn, so it is ignored for ${account.platform}.`);
                 let limit = config.maxChars;
                 let maxMedia = config.maxMediaCount;
+                let instance: InstanceLimits | undefined;
                 if (account.platform === 'mastodon') {
                     const credentials = this.accounts.credentials(id);
-                    const limits = await fetchInstanceLimits(credentials.instance);
+                    const limits = instance = await fetchInstanceLimits(credentials.instance);
                     limit = limits.maxChars; maxMedia = Math.min(4, limits.maxMedia);
                 }
                 if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100000 || !Number.isSafeInteger(maxMedia) || maxMedia < 0) throw new Error('Invalid instance limits.');
                 if (explicit && (text.trim() || media.length)) throw new Error('Use either text/media or explicit posts, not both.');
                 if (explicit && !config.supportsThreads) throw new Error('This platform does not support threads.');
                 if (account.platform === 'devto' && !input.article) throw new Error('Dev.to requires article.title and article metadata.');
-                if (account.platform === 'telegram' && media.length) {
-                    limit = 1024;
-                    // Separate messages preserve a receipt for each image; an album is not implied.
-                    if (media.length > 1) result.warnings.push(`${id}: images are sent as separate messages, with the caption on the first.`);
-                }
+                if (account.platform === 'telegram' && media.length) limit = 1024;
                 // The account's saved footer goes at the end of the last post, once.
                 const footer = input.addFooter === false || account.platform === 'devto' ? undefined : account.footer;
                 const addFooter = footer !== undefined && ![text, ...(explicit || []).map(part => part.text)].some(value => value.includes(footer));
@@ -190,14 +155,14 @@ export class PostPlanner {
                     if (characters > limit) throw new Error(`Post has ${characters} characters; limit is ${limit}. Enable autoSplit for supported platforms.`);
                     if (account.platform === 'bluesky' && !part.text.trim()) throw new Error('Bluesky posts require text.');
                     const media = part.media.map(ref => this.media(ref, account.platform));
-                    if (['x', 'mastodon'].includes(account.platform) && media.length > 1 && media.some(file => mediaKind(file) !== 'image')) {
-                        throw new Error(`${config.name} allows one video or GIF per post, without other media.`);
-                    }
+                    assertMediaMix(account.platform, media);
+                    if (instance) for (const file of media) assertInstanceSize(file, instance);
                     return { text: part.text, media, characters };
                 });
                 if (account.platform === 'x' && this.accounts.xViaDotSuite(id)) {
                     if (++xThroughDotSuite > 1) throw new Error('Only one X account can post through DotSuite in a request.');
                     if (posts.some(post => post.media.some(file => mediaKind(file) === 'video'))) throw new Error('X posts through DotSuite support images and GIFs, not videos yet.');
+                    if (posts.some(post => post.media.some(file => fs.statSync(file).size > CLOUD_IMAGE_MAX))) throw new Error('Images and GIFs on X through DotSuite must be at most 5 MB.');
                     const estimate = await new AgentCloud(this.accounts).xEstimate(posts.map(post => ({ text: post.text, media_urls: post.media.map(() => 'https://dotsuite.dev/estimate.png') })));
                     const left = estimate.usage.remaining_micros;
                     if (!estimate.affordable) throw new Error(`This can cost up to ${usd(estimate.estimated_micros)} on X but only ${usd(left)} of this month's X budget is left.`);

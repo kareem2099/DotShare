@@ -142,6 +142,12 @@ describe('shareToMastodon', () => {
             expect(statusCalls()).toHaveLength(0);
         });
 
+        it('refuses a file over the limit this server states, before uploading it', async () => {
+            mockedAxios.get.mockResolvedValue({ status: 200, data: { configuration: { media_attachments: { image_size_limit: 1, video_size_limit: 1 } } } });
+            await expect(shareToMastodon(INSTANCE, TOKEN, { text: 'pics', media: [image] })).rejects.toThrow('This Mastodon server accepts images up to');
+            expect(mockedAxios.post).not.toHaveBeenCalled();
+        });
+
         it('waits for 202 uploads to finish processing before posting', async () => {
             jest.useFakeTimers();
             try {

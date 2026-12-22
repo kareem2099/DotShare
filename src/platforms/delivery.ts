@@ -15,8 +15,10 @@ export type DeliveryState = 'not_sent' | 'unknown';
 
 /** A request that creates a post: long enough for a slow server, short enough not to hang. */
 export const POST_TIMEOUT_MS = 60_000;
-/** Uploading one media file before a post. */
+/** Uploading one small file, or one chunk of a large one. */
 export const UPLOAD_TIMEOUT_MS = 300_000;
+/** Time for an upload of this size on a slow (1 Mbps) connection, never less than UPLOAD_TIMEOUT_MS. */
+export const uploadTimeout = (bytes: number): number => Math.max(UPLOAD_TIMEOUT_MS, Math.ceil(bytes / 125));
 
 const MARK = 'dotshareNotSent';
 

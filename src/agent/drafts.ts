@@ -8,7 +8,8 @@ import { StorageSecurityError } from '../security/private-files';
 import { withFileLock } from '../security/locks';
 import { accountIdSchema, platformSchema, postSchema, requestIdSchema, overrideSchema } from './schema';
 import { PublicationSeal, sealAssets, sealAccounts, stageAssets } from './publication-seal';
-import { Preview, PlannedTarget, resolveAccountContent, characterCount, mediaKind } from './preview';
+import { Preview, PlannedTarget, resolveAccountContent, characterCount } from './preview';
+import { mediaKind } from '../platforms/media';
 import { AgentCloud, CloudDraftPost } from './cloud';
 import { PLATFORM_CONFIGS } from '../platforms/platform-config';
 

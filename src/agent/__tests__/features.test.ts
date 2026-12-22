@@ -47,19 +47,26 @@ const gif = () => file('loop.gif', 'GIF89a');
 
 describe('video and GIF media', () => {
     it('accepts videos and GIFs where the platform supports them, by content not extension', async () => {
-        const plan = await publisher.planner.preview({ accountIds: ['x', 'li', 'tg'], text: 'Demo', media: [mp4()] });
+        const plan = await publisher.planner.preview({ accountIds: ['x', 'sky', 'li', 'tg'], text: 'Demo', media: [mp4()] });
         expect(plan.errors).toEqual([]);
         expect((await publisher.planner.preview({ accountIds: ['x', 'tg'], text: 'Loop', media: [gif()] })).valid).toBe(true);
         fs.writeFileSync(path.join(media, 'fake.mp4'), 'not a video');
         expect((await publisher.planner.preview({ accountIds: ['x'], text: 'x', media: ['fake.mp4'] })).errors[0]).toContain('Unsupported file');
     });
     it('explains what each platform refuses', async () => {
-        const sky = await publisher.planner.preview({ accountIds: ['sky'], text: 'Demo', media: [mp4()] });
-        expect(sky.errors[0]).toContain('images only');
+        const sky = await publisher.planner.preview({ accountIds: ['sky'], text: 'Demo', media: [mp4(), png()] });
+        expect(sky.errors[0]).toContain('one video or GIF');
+        expect((await publisher.planner.preview({ accountIds: ['sky'], text: 'Loop', media: [gif()] })).errors[0]).toContain("don't support GIFs");
         const mixed = await publisher.planner.preview({ accountIds: ['x'], text: 'Demo', media: [mp4(), png()] });
         expect(mixed.errors[0]).toContain('one video or GIF');
+        const album = await publisher.planner.preview({ accountIds: ['tg'], text: 'Demo', media: [gif(), png()] });
+        expect(album.errors[0]).toContain("can't put a GIF in an album");
+        expect((await publisher.planner.preview({ accountIds: ['tg'], text: 'Demo', media: [mp4(), png()] })).errors).toEqual([]);
+        const heavy = png(); fs.truncateSync(heavy, 6 * 1024 * 1024);
+        expect((await publisher.planner.preview({ accountIds: ['x'], text: 'Big', media: [heavy] })).errors[0]).toContain('at most 5242880 bytes');
+        expect((await publisher.planner.preview({ accountIds: ['li'], text: 'Big', media: [heavy] })).errors).toEqual([]);
         const linkedinGif = await publisher.planner.preview({ accountIds: ['li'], text: 'Loop', media: [gif()] });
-        expect(linkedinGif.errors[0]).toContain("GIFs aren't supported");
+        expect(linkedinGif.errors[0]).toContain("don't support GIFs");
         const big = mp4('big.mp4'); fs.truncateSync(big, 51 * 1024 * 1024);
         expect((await publisher.planner.preview({ accountIds: ['tg'], text: 'Big', media: [big] })).errors[0]).toContain('at most 50 MB');
     });

@@ -1,11 +1,12 @@
 import { getPlatformHost, PublicationObserver, PublicationReceipt } from './runtime';
-import { POST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, failure, markNotSent } from './delivery';
+import { POST_TIMEOUT_MS, uploadTimeout, failure, markNotSent } from './delivery';
 import axios from 'axios';
 import * as fs from 'fs';
 import * as path from 'path';
 import FormData from 'form-data';
 import { PostData } from '../types';
 import { Logger } from '../utils/Logger';
+import { videoDimensions } from './media';
 
 // Check if we're running in VS Code environment
 
@@ -44,58 +45,8 @@ export async function shareToTelegram(post: PostData, botToken?: string, chatId?
         if (post.media && post.media.length > 0) {
             Logger.info(`[DotShare] Media files: ${post.media.length}`);
 
-            for (const mediaFile of post.media) {
-                if (!fs.existsSync(mediaFile)) {
-                    Logger.warn(`[DotShare] Media file not found: ${mediaFile}`);
-                    throw markNotSent(new Error(`Telegram media file not found: ${path.basename(mediaFile)}`));
-                }
-
-                const ext = path.extname(mediaFile).toLowerCase();
-                const fileContent = fs.readFileSync(mediaFile);
-                const fileBuffer = Buffer.from(fileContent);
-
-                let method = 'sendPhoto';
-                let fieldName = 'photo';
-
-                if (['.mp4', '.avi', '.mov', '.mkv'].includes(ext)) {
-                    method = 'sendVideo';
-                    fieldName = 'video';
-                } else if (['.gif'].includes(ext)) {
-                    method = 'sendAnimation';
-                    fieldName = 'animation';
-                }
-
-                const mediaUrl = `https://api.telegram.org/bot${botToken}/${method}`;
-
-                Logger.info(`[DotShare] Sending ${method} for ${path.basename(mediaFile)}`);
-
-                const formData = new FormData();
-                formData.append('chat_id', chatId);
-                formData.append(fieldName, fileBuffer, path.basename(mediaFile));
-                if (post.text && post.media.indexOf(mediaFile) === 0) {
-                    // Add caption to first media only
-                    formData.append('caption', post.text);
-
-                }
-
-
-                const mediaResponse = await axios.post(mediaUrl, formData, {
-                    headers: {
-                        'Content-Type': 'multipart/form-data'
-                    },
-                    timeout: UPLOAD_TIMEOUT_MS,
-                });
-
-                // Telegram answers ok:false without sending the message.
-                if (!mediaResponse.data.ok) {
-                    throw markNotSent(new Error(`Telegram API error: ${mediaResponse.data.description}`));
-                }
-
-                const receipt = telegramReceipt(chatId, mediaResponse.data.result?.message_id);
-                firstReceipt ??= receipt;
-                onPublished?.(receipt);
-                Logger.info(`[DotShare] Media sent successfully: ${mediaResponse.data.result.message_id}`);
-            }
+            firstReceipt = await sendMedia(botToken, chatId, post.text, post.media);
+            onPublished?.(firstReceipt);
         } else {
             // Text-only post
             firstReceipt = await sendTextMessage(botToken, chatId, post.text);
@@ -131,6 +82,41 @@ export async function shareToTelegram(post: PostData, botToken?: string, chatId?
         }
         throw failure(errorMessage, error);
     }
+}
+
+/** Sends one file, or 2–10 as a single album, with the text as the caption: everything is posted, or nothing is. */
+async function sendMedia(botToken: string, chatId: string, text: string, files: string[]): Promise<PublicationReceipt> {
+    const form = new FormData();
+    form.append('chat_id', chatId);
+    let bytes = 0;
+    const items = files.map((file, index) => {
+        if (!fs.existsSync(file)) throw markNotSent(new Error(`Telegram media file not found: ${path.basename(file)}`));
+        const content = fs.readFileSync(file);
+        bytes += content.length;
+        const extension = path.extname(file).toLowerCase();
+        const type = ['.mp4', '.mov'].includes(extension) ? 'video' : extension === '.gif' ? 'animation' : 'photo';
+        const field = files.length > 1 ? `file${index}` : type;
+        form.append(field, content, path.basename(file));
+        const options = {
+            // Without its size, some Telegram apps show a video as a square until it is played.
+            ...(type === 'video' && { supports_streaming: true, ...videoDimensions(file) }),
+            ...(index === 0 && text && { caption: text }),
+        };
+        return { type, field, options };
+    });
+    let method = 'sendMediaGroup';
+    if (items.length > 1) form.append('media', JSON.stringify(items.map(({ type, field, options }) => ({ type, media: `attach://${field}`, ...options }))));
+    else {
+        const { type, options } = items[0];
+        method = `send${type[0].toUpperCase()}${type.slice(1)}`;
+        for (const [name, value] of Object.entries(options)) form.append(name, String(value));
+    }
+    Logger.info(`[DotShare] ${method}: ${files.length} file(s)`);
+    const response = await axios.post(`https://api.telegram.org/bot${botToken}/${method}`, form, { headers: form.getHeaders(), timeout: uploadTimeout(bytes) });
+    // Telegram answers ok:false without sending the message.
+    if (!response.data.ok) throw markNotSent(new Error(`Telegram API error: ${response.data.description}`));
+    const result = response.data.result;
+    return telegramReceipt(chatId, (Array.isArray(result) ? result[0] : result)?.message_id);
 }
 
 // Helper function to send text messages

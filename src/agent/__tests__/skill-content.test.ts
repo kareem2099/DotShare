@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { PLATFORM_CONFIGS } from '../../platforms/platform-config';
-import { GIF_LIMITS, VIDEO_LIMITS } from '../preview';
+import { GIF_LIMITS, VIDEO_LIMITS, imageLimit } from '../../platforms/media';
 import { FIRST_COMMENT_MAX, Platform } from '../schema';
 import { AGENT_TOOL_NAMES } from '../tool-names';
 
@@ -54,7 +54,7 @@ it('states media sizes and formats as the code does', () => {
     for (const [name, image, webp, gif, video, webm] of rows) {
         const platform = NAMES[name];
         expect({ name, image: size(image), webp: webp === 'yes', gif: size(gif), video: size(video), webm: webm === 'yes' }).toEqual({
-            name, image: platform === 'bluesky' ? 1000000 : 8 * MB, webp: ['bluesky', 'mastodon', 'discord'].includes(platform),
+            name, image: imageLimit(platform), webp: ['bluesky', 'mastodon', 'discord'].includes(platform),
             gif: GIF_LIMITS[platform], video: VIDEO_LIMITS[platform], webm: ['mastodon', 'discord'].includes(platform),
         });
     }

@@ -14,7 +14,7 @@ import { shareToDevTo } from '../platforms/devto';
 import { redactSensitiveText, assertNoKnownSecrets } from '../security/redaction';
 import { PublicationSeal, accountMatches, stageAssets } from './publication-seal';
 import { AgentCloud } from './cloud';
-import { mediaKind } from './preview';
+import { mediaKind } from '../platforms/media';
 import { createHash } from 'crypto';
 
 export type PublishClaim = { operation: Operation; replayed: boolean };

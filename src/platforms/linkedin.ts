@@ -1,5 +1,5 @@
 import { getPlatformHost, PublicationObserver, PublicationReceipt } from './runtime';
-import { POST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, failure, markNotSent } from './delivery';
+import { POST_TIMEOUT_MS, uploadTimeout, failure, markNotSent } from './delivery';
 import axios from 'axios';
 import { linkedinUploadUrl } from '../security/http';
 import * as fs from 'fs';
@@ -152,7 +152,7 @@ export async function shareToLinkedIn(post: PostData, accessToken?: string, call
                             'Content-Type': 'application/octet-stream',
                             'Authorization': `Bearer ${accessToken}`
                         },
-                        timeout: UPLOAD_TIMEOUT_MS
+                        timeout: uploadTimeout(fileContent.length)
                     });
                     if (hasVideo) await waitForVideo(assetUrn, accessToken, path.basename(filePath));
 
