@@ -84,6 +84,10 @@ describe('YouTube', () => {
         expect(plan.errors).toEqual([]);
         expect(plan.warnings.join('\n')).toContain('only you can watch it');
         expect(plan.warnings.join('\n')).toContain('becomes a Short');
+        expect(plan.warnings.join('\n')).toContain('Community Guidelines');
+        // YouTube counts bytes: 2501 Arabic letters are too many.
+        expect((await preview(post({ text: 'م'.repeat(2500) }))).errors).toEqual([]);
+        expect((await preview(post({ text: 'م'.repeat(2501) }))).errors[0]).toContain('5002 bytes');
         expect((await preview(post({ video: undefined }))).errors[0]).toContain('video.title');
         expect((await preview(post({ media: [] }))).errors[0]).toContain('exactly one video');
         expect((await preview(post({ media: [png()] }))).errors[0]).toContain('not images');
@@ -106,6 +110,14 @@ describe('YouTube', () => {
         const target = (await preview(post({ aiDisclosure: 'generated' }))).targets[0];
         await publishTarget(target, accounts.credentials('yt'), { requestId: 'r', video: { title: 'Demo', tags: [], privacy: 'unlisted', madeForKids: false, notifySubscribers: true } } as never, jest.fn(), []);
         expect(jest.mocked(uploadToYouTube).mock.calls[0][1]).toMatchObject({ title: 'Demo', description: 'About it', privacy: 'unlisted', madeForKids: false, syntheticMedia: true, file: target.posts[0].media[0] });
+    });
+
+    it('finishes a video whose tool call was cancelled once it is up', async () => {
+        const controller = new AbortController(); let finished = false;
+        adapter.mockImplementationOnce(async (_t, _c, _i, report) => { controller.abort(); report({ id: 'v' }); finished = true; });
+        const result = await publisher.publish({ ...post(), requestId: 'yt-slow' }, controller.signal);
+        expect(finished).toBe(true);
+        expect(result.operation.status).toBe('completed');
     });
 
     it('seals the thumbnail with the preview and uploads that copy', async () => {

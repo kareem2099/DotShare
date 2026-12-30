@@ -9,7 +9,9 @@ import { PublicationObserver, PublicationReceipt } from './runtime';
 export const YOUTUBE_PRIVACY = ['private', 'unlisted', 'public'] as const;
 export type YouTubePrivacy = typeof YOUTUBE_PRIVACY[number];
 export const YOUTUBE_TITLE_MAX = 100;
+/** Bytes, not characters: an Arabic letter counts as two and an emoji as four. */
 export const YOUTUBE_DESCRIPTION_MAX = 5000;
+export const YOUTUBE_CERTIFY = 'By uploading, you confirm that the video follows YouTube\'s Terms of Service, including its Community Guidelines (https://www.youtube.com/t/terms), and that you have the rights to everything in it.';
 export const YOUTUBE_TAGS_MAX = 500;
 export const YOUTUBE_PLAYLIST_TITLE_MAX = 150;
 const THUMBNAIL_MAX = 50 * 1024 * 1024;
@@ -189,6 +191,7 @@ export async function uploadToYouTube(token: () => Promise<string>, video: YouTu
     try {
         const { total, thumbnail } = await beforePublishing(() => {
             if (!video.title.trim()) throw new Error('A YouTube video needs a title.');
+            if (Buffer.byteLength(video.description || '') > YOUTUBE_DESCRIPTION_MAX) throw new Error(`YouTube descriptions can have ${YOUTUBE_DESCRIPTION_MAX} bytes. English letters take one, Arabic letters two and emoji four or more.`);
             if (video.thumbnail) assertThumbnail(video.thumbnail);
             return { total: fs.statSync(video.file).size, thumbnail: video.thumbnail && fs.readFileSync(video.thumbnail) };
         });
@@ -283,6 +286,8 @@ export async function uploadToYouTube(token: () => Promise<string>, video: YouTu
     } catch (error) {
         const message = reason(error);
         Logger.error('Error uploading to YouTube:', message);
-        throw failure(`Failed to upload to YouTube: ${message}`, error);
+        // Google sends 403 for a used-up limit too; keep that from reading as a refused sign-in.
+        const known = REASONS[googleReason(error) || ''] && deliveryState(error) === 'not_sent';
+        throw failure(`Failed to upload to YouTube: ${message}`, known ? markNotSent(new Error(message)) : error);
     }
 }

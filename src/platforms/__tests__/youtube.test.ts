@@ -3,6 +3,7 @@ import * as http from 'http';
 import * as os from 'os';
 import * as path from 'path';
 import axios from 'axios';
+import { failureMessage } from '../../agent/publisher';
 import { deliveryState } from '../delivery';
 import { describeYouTubeFormat, listYouTubePlaylists, uploadToYouTube, youTubeFormat, youTubeTagsLength } from '../youtube';
 import { parseGoogleClient, refreshYouTubeToken, signInToYouTube, YOUTUBE_PLAYLIST_SCOPE, YOUTUBE_SCOPE, youTubeTokens } from '../youtube-auth';
@@ -38,6 +39,20 @@ describe('upload', () => {
         put = jest.spyOn(axios, 'put').mockResolvedValue(done);
     });
     const ranges = () => put.mock.calls.map(([, , config]) => config.headers['Content-Range']);
+
+    it('explains a used-up daily limit without blaming the sign-in', async () => {
+        post.mockRejectedValue(refused(403, { error: { errors: [{ reason: 'quotaExceeded' }] } }));
+        const error = await uploadToYouTube(token, { file: video(), title: 'Demo' }, undefined, noWait).catch((e: unknown) => e);
+        const message = failureMessage(error, 'not_sent', 0, 1);
+        expect(deliveryState(error)).toBe('not_sent');
+        expect(message).toContain('try again tomorrow');
+        expect(message).not.toContain('reconnect');
+    });
+
+    it('refuses a description over 5000 bytes before anything is sent', async () => {
+        await expect(uploadToYouTube(token, { file: video(), title: 'Demo', description: 'م'.repeat(2501) }, undefined, noWait)).rejects.toThrow('5000 bytes');
+        expect(post).not.toHaveBeenCalled();
+    });
 
     it('is private unless asked, and says it is synthetic only when the user did', async () => {
         const report = jest.fn();

@@ -16,6 +16,7 @@ Reference files, read only when you need them:
 |---|---|
 | [references/writing.md](references/writing.md) | Writing or adapting any post, thread or article (almost always) |
 | [references/platforms.md](references/platforms.md) | Checking limits, media sizes, threads, or what X costs |
+| [references/youtube.md](references/youtube.md) | Anything about a YouTube video: what to ask, connecting a channel, uploading, when it fails |
 | [references/tools.md](references/tools.md) | You need a tool's exact fields: drafts, variants, templates, stats |
 | [references/scheduling.md](references/scheduling.md) | The user wants to post later, or to cancel a scheduled post |
 | [references/recovery.md](references/recovery.md) | A publish timed out, failed halfway, or you're unsure what happened |
@@ -123,6 +124,9 @@ For a short post the user dictates and approves on the spot, `preview_post` and 
 Rules that save calls: every edit bumps the revision and voids the preview, so
 preview again; always pass the current `expectedRevision`; posted drafts can't be
 edited, so start a new draft for a new post.
+
+**A YouTube video** works the same way, but read [references/youtube.md](references/youtube.md)
+first: some answers only the user can give, and an upload can't be undone from here.
 
 ## 5. Approval and safety (never skip)
 
