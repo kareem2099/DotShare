@@ -40,7 +40,7 @@ Thank you for your interest in contributing to DotShare! We welcome contribution
 ```
 DotShare/
 ├── src/
-│   ├── ai/                  # AI provider integrations (Gemini, OpenAI, Claude, xAI)
+│   ├── ai/                  # AI provider integrations (Gemini, OpenAI, Claude, xAI, DeepSeek, OpenRouter)
 │   ├── core/                # Scheduler, post executor, scheduled-posts storage
 │   ├── handlers/            # Message, Post, Config handlers
 │   ├── platforms/           # Social platform integrations + platform-config.ts

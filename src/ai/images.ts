@@ -1,16 +1,34 @@
 import { GoogleGenAI } from '@google/genai';
 import OpenAI from 'openai';
+import { checkOpenRouterKey, openRouter } from './openrouter-api';
 
 /** Makes YouTube thumbnails with the user's own AI key. */
-export const IMAGE_PROVIDERS = ['gemini', 'openai'] as const;
+export const IMAGE_PROVIDERS = ['gemini', 'openai', 'openrouter'] as const;
 export type ImageProvider = typeof IMAGE_PROVIDERS[number];
 export const isImageProvider = (value: unknown): value is ImageProvider => IMAGE_PROVIDERS.includes(value as ImageProvider);
-export interface GeneratedImage { base64: string; type: string }
+/** `cost`: US dollars, when the provider says. */
+export interface GeneratedImage { base64: string; type: string; cost?: number }
 
 const TIMEOUT = 180_000;
 
+interface Choice { values?: string[]; min?: number }
+interface OpenRouterImageModel { id: string; created: number; supported_parameters?: Record<string, Choice | undefined> }
+/** What each OpenRouter model accepts, from the last time the list was loaded. */
+const openRouterOptions = new Map<string, Record<string, Choice | undefined>>();
+
+/** Models that make a picture from text alone, in YouTube's two shapes. Google and OpenAI first, then the newest. */
+async function openRouterImageModels(apiKey: string): Promise<string[]> {
+    const [{ data = [] }] = await Promise.all([openRouter<{ data?: OpenRouterImageModel[] }>('images/models', apiKey, 30_000), checkOpenRouterKey(apiKey)]);
+    const usable = data.filter(({ supported_parameters: can = {} }) => ['16:9', '9:16'].every(shape => can.aspect_ratio?.values?.includes(shape))
+        && !can.input_references?.min && (!can.output_format?.values || can.output_format.values.some(format => format !== 'svg')));
+    for (const { id, supported_parameters: can = {} } of usable) openRouterOptions.set(id, can);
+    const familiar = (id: string): number => /^(google|openai)\//.test(id) ? 0 : 1;
+    return usable.sort((a, b) => familiar(a.id) - familiar(b.id) || b.created - a.created).map(model => model.id);
+}
+
 /** Image models this key can use, newest first. */
 export async function getImageModels(provider: ImageProvider, apiKey: string): Promise<string[]> {
+    if (provider === 'openrouter') return openRouterImageModels(apiKey);
     let names: string[];
     if (provider === 'gemini') {
         const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { headers: { 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(30_000) });
@@ -45,6 +63,16 @@ export function thumbnailPrompt({ title, description, idea, text, vertical }: Th
 /** One image. Never retried automatically, because each one costs the user money. */
 export async function generateThumbnail(provider: ImageProvider, apiKey: string, model: string, idea: ThumbnailIdea): Promise<GeneratedImage> {
     const prompt = thumbnailPrompt(idea);
+    if (provider === 'openrouter') {
+        const can = openRouterOptions.get(model) || {};
+        // The smallest size that is enough for YouTube, because larger ones cost more.
+        const pick = (name: string, value: string) => can[name]?.values?.includes(value) && { [name]: value };
+        const { data, usage } = await openRouter<{ data?: { b64_json?: string; media_type?: string }[]; usage?: { cost?: number } }>('images', apiKey, TIMEOUT, {
+            model, prompt, aspect_ratio: idea.vertical ? '9:16' : '16:9', ...pick('resolution', '1K'), ...pick('quality', 'medium'), ...pick('output_format', 'jpeg'),
+        });
+        if (!data?.[0]?.b64_json) throw new Error('The model returned no image. Try describing it differently, or choose another model.');
+        return { base64: data[0].b64_json, type: data[0].media_type || 'image/png', ...(typeof usage?.cost === 'number' && { cost: usage.cost }) };
+    }
     try {
         if (provider === 'gemini') {
             const response = await new GoogleGenAI({ apiKey, httpOptions: { timeout: TIMEOUT } }).models.generateContent({
@@ -70,6 +98,7 @@ function explain(error: unknown, provider: ImageProvider): string {
     const message = error instanceof Error ? error.message : String(error);
     if (provider === 'gemini') {
         if (status === 429) return 'Google refused the image: the limit of this Gemini key is used up. The free tier doesn\'t include images, so the key\'s project needs billing turned on in Google AI Studio.';
+        if (status === 402) return 'Your Google AI credit is used up. Add credit in Google AI Studio.';
         if (status === 401 || status === 403 || /API key not valid/i.test(message)) return 'Google didn\'t accept the Gemini API key.';
     } else {
         if (status === 401) return 'OpenAI didn\'t accept the API key.';

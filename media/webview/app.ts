@@ -644,6 +644,10 @@ if (isYouTube) {
         if (open) send('loadImageModels');
     });
     get('youtube-ai-keys')?.addEventListener('click', openModelModal);
+    get('youtube-ai-model')?.addEventListener('change', event => {
+        const button = get<HTMLButtonElement>('youtube-ai-generate');
+        if (button && !makingThumbnail) button.disabled = !(event.target as HTMLSelectElement).value;
+    });
     get('youtube-ai-generate')?.addEventListener('click', () => {
         const value = (id: string): string => get<HTMLInputElement>(id)?.value.trim() || '';
         if (!value('youtube-title') && !value('youtube-ai-idea')) { toast('Write the video\'s title or what the thumbnail should show first.', 'warning'); return; }
@@ -1849,6 +1853,34 @@ function requestAiModels(provider: string, apiKey = ''): void {
     send('fetchAiModels', { provider, apiKey, requestId });
 }
 
+interface ModelChoice { value: string; text: string }
+const modelChoices = new Map<HTMLSelectElement, ModelChoice[]>();
+/** Fills a model list, with a search box above it when the list is long. */
+function showModels(select: HTMLSelectElement, choices: ModelChoice[], wanted: string): void {
+    modelChoices.set(select, choices);
+    let search = get<HTMLInputElement>(`${select.id}Search`);
+    if (!search && choices.length > 25) {
+        search = document.createElement('input');
+        search.type = 'search'; search.id = `${select.id}Search`; search.className = 'model-search'; search.dir = 'auto';
+        search.setAttribute('aria-label', 'Search models');
+        search.addEventListener('input', () => { filterModels(select, select.value); select.dispatchEvent(new Event('change')); });
+        select.before(search);
+    }
+    if (search) {
+        search.style.display = choices.length > 25 ? '' : 'none';
+        search.placeholder = `Search ${choices.length} models`;
+        if (choices.length <= 25) search.value = '';
+    }
+    filterModels(select, wanted);
+}
+function filterModels(select: HTMLSelectElement, wanted: string): void {
+    const words = (get<HTMLInputElement>(`${select.id}Search`)?.value || '').toLowerCase().split(/\s+/).filter(Boolean);
+    const all = modelChoices.get(select) || [], found = all.filter(({ text }) => words.every(word => text.toLowerCase().includes(word)));
+    select.replaceChildren(...found.map(({ value, text }) => new Option(text, value)));
+    if (found.some(({ value }) => value === wanted)) select.value = wanted;
+    else if (all.length && !found.length) select.add(new Option('No model matches your search', ''));
+}
+
 function renderAiKeyStatus(provider: string, saved: boolean): void {
     aiKeySaved[provider] = saved;
     const panel = get(`${provider}Panel`);
@@ -2068,20 +2100,11 @@ window.addEventListener('message', (event: MessageEvent) => {
                     const select = get<HTMLSelectElement>(`${provider}Model`);
 
                     if (select) {
-                        const currentVal = select.value;
+                        const wanted = select.value || String(msg.selected || '');
                         select.innerHTML = '';
+                        showModels(select, models.map(model => ({ value: model, text: model })), wanted);
                         if (models.length > 0) {
                             select.disabled = false;
-                            models.forEach(m => {
-                                const opt = document.createElement('option');
-                                opt.value = m;
-                                opt.textContent = m;
-                                if (m === currentVal) opt.selected = true;
-                                select.appendChild(opt);
-                            });
-                            if (!select.value && select.options.length > 0) {
-                                select.selectedIndex = 0;
-                            }
                         } else {
                             select.disabled = true;
                             const opt = document.createElement('option');
@@ -2093,7 +2116,8 @@ window.addEventListener('message', (event: MessageEvent) => {
                                 openai: 'OpenAI ChatGPT',
                                 claude: 'Anthropic Claude',
                                 xai: 'xAI Grok',
-                                deepseek: 'DeepSeek'
+                                deepseek: 'DeepSeek',
+                                openrouter: 'OpenRouter'
                             };
                             opt.textContent = `Enter your ${providerLabels[provider] || provider} API key to load models`;
                             select.appendChild(opt);
@@ -2379,18 +2403,18 @@ window.addEventListener('message', (event: MessageEvent) => {
                 if (!select) break;
                 const models = (msg.models as Array<{ provider: string; model: string }>) || [];
                 const previous = select.value || String(msg.selected || '');
-                select.replaceChildren(...models.map(({ provider, model }) => new Option(`${model} (${provider === 'gemini' ? 'Google' : 'OpenAI'})`, `${provider}/${model}`)));
-                if (models.some(({ provider, model }) => `${provider}/${model}` === previous)) select.value = previous;
+                const companies: Record<string, string> = { gemini: 'Google', openai: 'OpenAI', openrouter: 'OpenRouter' };
+                showModels(select, models.map(({ provider, model }) => ({ value: `${provider}/${model}`, text: `${model} (${companies[provider] || provider})` })), previous);
                 if (!models.length) select.add(new Option('No image model available', ''));
                 select.disabled = !models.length;
-                if (!makingThumbnail) setMakingThumbnail(false, models.length ? '' : !msg.hasKey ? 'Add a Gemini or OpenAI key to make thumbnails here. Other AI providers don\'t make images in DotShare yet.'
+                if (!makingThumbnail) setMakingThumbnail(false, models.length ? '' : !msg.hasKey ? 'Add a Gemini, OpenAI or OpenRouter key to make thumbnails here. Other AI providers don\'t make images in DotShare yet.'
                     : ((msg.errors as string[]) || []).join(' ') || 'Your AI keys have no image model.');
                 break;
             }
 
             case 'thumbnailGenerated':
                 if (!makingThumbnail) break; // The composer was cleared meanwhile.
-                void cropToThumbnail(String(msg.base64), String(msg.type), thumbnailVertical).then(file => { if (!makingThumbnail) return; setMakingThumbnail(false); attachYouTubeThumbnail(file); },
+                void cropToThumbnail(String(msg.base64), String(msg.type), thumbnailVertical).then(file => { if (!makingThumbnail) return; setMakingThumbnail(false, typeof msg.cost === 'number' && msg.cost > 0 ? `This image cost about $${msg.cost < 0.01 ? msg.cost.toFixed(4) : msg.cost.toFixed(2)}.` : ''); attachYouTubeThumbnail(file); },
                     () => setMakingThumbnail(false, 'The generated image could not be opened. Try again.'));
                 break;
 

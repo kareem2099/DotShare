@@ -54,7 +54,7 @@ it('makes a vertical one for a Short', async () => {
 });
 
 it.each([
-    ['gemini', { status: 429 }, 'free tier'], ['openai', { status: 401 }, "didn't accept"],
+    ['gemini', { status: 429 }, 'free tier'], ['gemini', { status: 402 }, 'used up'], ['openai', { status: 401 }, "didn't accept"],
     ['openai', { status: 429, code: 'insufficient_quota' }, 'no credit'], ['openai', { status: 400, code: 'moderation_blocked' }, 'declined'],
 ] as const)('explains a %s refusal %j', async (provider, details, message) => {
     const error = Object.assign(new Error('raw'), details);

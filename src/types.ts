@@ -5,7 +5,7 @@ import type { AiDisclosure } from './platforms/ai-disclosure';
 // ---------------------------------------------------------
 
 export type SocialPlatform = 'linkedin' | 'telegram' | 'x' | 'discord' | 'bluesky' | 'mastodon' | 'devto' | 'youtube';
-export type AIProvider = 'gemini' | 'openai' | 'xai' | 'claude' | 'deepseek';
+export type AIProvider = 'gemini' | 'openai' | 'xai' | 'claude' | 'deepseek' | 'openrouter';
 export type PostStatus = 'queued' | 'processing' | 'completed' | 'failed' | 'retrying' | 'server-scheduled';
 
 export interface DeepSeekResponse {

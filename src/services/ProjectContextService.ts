@@ -87,6 +87,7 @@ export class ProjectContextService {
             /\bgithub_pat_[a-zA-Z0-9_]{50,}\b/g,
             // Google API keys
             /\bAIza[0-9A-Za-z_-]{30,45}\b/g,
+            /\bAQ\.[0-9A-Za-z_-]{30,}/g,
             // AWS Access Key ID
             /\bAKIA[0-9A-Z]{16}\b/g,
             // Slack tokens

@@ -339,6 +339,11 @@ textarea.drag-active {
   border-color: var(--vscode-focusBorder);
 }
 
+/* ── Model Search ─────────────────────────────────────────── */
+.input-group .model-search {
+  margin-bottom: 6px;
+}
+
 /* ── Control Select ───────────────────────────────────────── */
 .control-select {
   padding: 4px 8px;
@@ -532,6 +537,7 @@ details[open]>summary::before {
 /* ── Provider Tabs ────────────────────────────────────────── */
 .provider-tabs {
   display: flex;
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--vscode-panel-border);
   margin-bottom: 16px;
 }

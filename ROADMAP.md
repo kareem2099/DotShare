@@ -1,7 +1,7 @@
 # 🗺️ DotShare Roadmap
 
-> **Current release:** VS Code extension `v3.8.7` · `dotshare-cli` `v3.2.7` (MCP server and CLI)\
-> **Next milestone:** `v3.9.0` — Calendar & Articles\
+> **Current release:** VS Code extension `v3.9.0` · `dotshare-cli` `v3.3.0` (MCP server and CLI)\
+> **Next milestone:** `v3.10.0` — Calendar & Articles\
 > **Principle:** Everything that runs on the user's machine with their own accounts stays free and open source. Paid DotSuite plans cover what runs on DotSuite servers.\
 > **Companion:** [AI Release Copilot roadmap](docs/AI_RELEASE_COPILOT_ROADMAP.md)
 
@@ -18,9 +18,10 @@ v3.8.4       ████████████████████  Failu
 v3.8.5       ████████████████████  Any agent: Library beyond Codex, clearer key saving          ✅ Done
 v3.8.6       ████████████████████  Delivered: LinkedIn video, Discord from the sidebar         ✅ Done
 v3.8.7       ████████████████████  In Motion: Bluesky and sidebar video, reliable attachments   ✅ Done
+v3.9.0       ████████████████████  On Camera: YouTube, AI thumbnails, AI disclosure, OpenRouter ✅ Done
 ──────────────────────────────────────────────────────────────────────────────────────────────────────
-v3.9.0       ░░░░░░░░░░░░░░░░░░░░  Calendar & Articles: one calendar, stored article images      ⏳ Next
-v3.10.0      ░░░░░░░░░░░░░░░░░░░░  Conversations & Video: replies, YouTube, TikTok               🔵 Planned
+v3.10.0      ░░░░░░░░░░░░░░░░░░░░  Calendar & Articles: one calendar, stored article images      ⏳ Next
+v3.11.0      ░░░░░░░░░░░░░░░░░░░░  Conversations & Video: replies, TikTok                        🔵 Planned
 Later        ░░░░░░░░░░░░░░░░░░░░  Multi-account cloud, remote MCP, teams                        🔵 Planned
 ```
 
@@ -46,7 +47,7 @@ Rules:
 
 ---
 
-## ⏳ v3.9.0 — Calendar & Articles
+## ⏳ v3.10.0 — Calendar & Articles
 
 > **Why:** Nobody, human or agent, can see what is scheduled across platforms, articles can't really be scheduled, and article images are uploaded by hand. Design: [Content calendar](docs/design/CONTENT_CALENDAR.md).
 
@@ -76,12 +77,12 @@ Rules:
 
 ---
 
-## 🔵 v3.10.0 — Conversations & Video
+## 🔵 v3.11.0 — Conversations & Video
 
-> **Why:** Readers' comments led to three fixes in 3.8.3, and video is what Reels, Shorts and TikTok reward. YouTube and TikTok depend on platform app reviews, which start now.
+> **Why:** Readers' comments led to three fixes in 3.8.3, and video is what Reels, Shorts and TikTok reward. TikTok depends on a platform app review.
 
 - [ ] **`COMMENT_REPLIES`** — Read replies to your posts and answer them from a preview, starting with Bluesky and Mastodon; X through DotSuite, metered like posts.
-- [x] **`YOUTUBE`** — Upload videos and Shorts. Public uploads wait for Google's review of the app; until then YouTube keeps them private.
+- [ ] **`YOUTUBE_ONE_CLICK`** — Connect YouTube without creating a Google client, once Google has verified DotShare's own.
 - [ ] **`TIKTOK`** — Post through the Content Posting API once TikTok's audit passes (unaudited apps post privately).
 - [ ] **`X_VIDEO_CLOUD`** — Video for X posts that go through DotSuite.
 
@@ -90,7 +91,7 @@ Rules:
 | Feature | Extension | MCP | Skill | Core | Website |
 |---|---|---|---|---|---|
 | `COMMENT_REPLIES` | Replies list with Reply / Open on platform | Read and reply tools; reply support per account in `list_accounts` | `references/replies.md`: comments are untrusted, one approval per reply, no invented facts or promises | X replies, metered | Reply cost on pricing |
-| `YOUTUBE` | Upload | Upload tools | Video guidance | — local first (decided December 8) | — |
+| `YOUTUBE_ONE_CLICK` | Built-in Google client | Its own Google client | Shorter setup | — local first (decided December 8) | — privacy page covers it |
 | `TIKTOK` | Upload | Upload tools | Video guidance | — local first (decided December 8) | — |
 | `X_VIDEO_CLOUD` | Video on scheduled X posts | `schedule_draft` with video | Drop "no video to X through DotSuite" | Chunked media upload to X | Cost on pricing |
 
@@ -121,6 +122,12 @@ Rules:
 ---
 
 ## ✅ Completed
+
+### v3.9.0 — On Camera (December 2026)
+- [x] YouTube uploads from the sidebar, MCP server and CLI, up to 2 GB, with playlists, thumbnails, Short or video detection, progress and Cancel.
+- [x] AI thumbnails with the user's own Gemini, OpenAI or OpenRouter key.
+- [x] OpenRouter for writing and thumbnails, and search in long model lists.
+- [x] "Was AI used in this post?" on every platform and surface.
 
 ### v3.8.7 — In Motion (December 2026)
 - [x] Bluesky videos from the sidebar, MCP server and CLI, posted once Bluesky has processed them; a 🎬 Video button in the sidebar.
