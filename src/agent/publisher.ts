@@ -11,6 +11,8 @@ import { shareToBlueSky } from '../platforms/bluesky';
 import { shareToMastodon } from '../platforms/mastodon';
 import { shareToDiscord } from '../platforms/discord';
 import { shareToDevTo } from '../platforms/devto';
+import { uploadToYouTube } from '../platforms/youtube';
+import { youTubeTokens } from '../platforms/youtube-auth';
 import { redactSensitiveText, assertNoKnownSecrets } from '../security/redaction';
 import { PublicationSeal, accountMatches, stageAssets } from './publication-seal';
 import { AgentCloud } from './cloud';
@@ -38,6 +40,7 @@ export function canResume(platform: string, credentials: Record<string, string> 
 export const publishTarget: PublishAdapter = async (target, credentials, input, report, alreadyPosted) => {
     const first = target.posts[0];
     const thread = { text: first.text, posts: target.posts.map(({ text, media }) => ({ text, media })), alreadyPosted };
+    const aiLabel = target.aiDisclosure?.as === 'label' ? target.aiDisclosure.type : undefined;
     switch (target.platform) {
         case 'mastodon':
             await shareToMastodon(credentials.instance, credentials.accessToken, thread, report); return;
@@ -45,7 +48,7 @@ export const publishTarget: PublishAdapter = async (target, credentials, input, 
             await shareToBlueSky(credentials.identifier, credentials.password, thread, report); return;
         case 'x':
             if (credentials.via === 'dotsuite') { await publishXThroughDotSuite(target, input, report); return; }
-            await shareToX(credentials.accessToken, '', thread, { tokenProvider: async () => credentials.accessToken, onPublished: report }); return;
+            await shareToX(credentials.accessToken, '', { ...thread, aiMedia: Boolean(aiLabel) }, { tokenProvider: async () => credentials.accessToken, onPublished: report }); return;
         case 'linkedin':
             await shareToLinkedIn(first, credentials.accessToken, undefined, report, { firstComment: target.firstComment }); return;
         case 'telegram':
@@ -53,9 +56,16 @@ export const publishTarget: PublishAdapter = async (target, credentials, input, 
         case 'discord':
             await shareToDiscord(credentials.webhookUrl, first, report); return;
         case 'devto': {
-            const result = await shareToDevTo(credentials.apiKey, { ...first, ...input.article });
+            const result = await shareToDevTo(credentials.apiKey, { ...first, ...input.article, aiDisclosure: aiLabel });
             if (!result.id || !result.url) throw new Error('Dev.to returned no article receipt; inspect your articles before retrying.');
             report({ id: String(result.id), url: result.url }); return;
+        }
+        case 'youtube': {
+            if (!input.video) throw new Error('YouTube requires video metadata.');
+            await uploadToYouTube(youTubeTokens({
+                refreshToken: credentials.refreshToken, accessToken: credentials.accessToken, expiresAt: Number(credentials.expiresAt || 0),
+                client: { id: credentials.clientId, secret: credentials.clientSecret },
+            }), { ...input.video, file: first.media[0], description: first.text, thumbnail: target.thumbnail, syntheticMedia: Boolean(aiLabel) }, report); return;
         }
     }
 };
@@ -67,14 +77,14 @@ export const publishTarget: PublishAdapter = async (target, credentials, input, 
  */
 async function publishXThroughDotSuite(target: PlannedTarget, input: PublishInput, report: PublicationObserver): Promise<void> {
     const cloud = new AgentCloud(new AccountStore());
-    const posts: { text: string; media_urls: string[] }[] = [];
+    const posts: { text: string; media_urls: string[]; made_with_ai?: true }[] = [];
     // Uploading the images posts nothing yet.
     await beforePublishing(async () => {
         for (const post of target.posts) {
             if (post.media.some(file => mediaKind(file) === 'video')) throw new Error('X posts through DotSuite support images and GIFs, not videos yet.');
             const mediaUrls = [];
             for (const file of post.media) mediaUrls.push(await cloud.uploadImage(file));
-            posts.push({ text: post.text, media_urls: mediaUrls });
+            posts.push({ text: post.text, media_urls: mediaUrls, ...(target.aiDisclosure?.as === 'label' && mediaUrls.length && { made_with_ai: true as const }) });
         }
     });
     const requestId = `mcp-${createHash('sha256').update(`${input.requestId}\n${target.accountId}`).digest('hex').slice(0, 40)}`;
@@ -126,7 +136,7 @@ export class AgentPublisher {
         // Resolve every credential before publishing anywhere: a locked keyring
         // or missing account must not cause a partial cross-platform release.
         const credentials = await this.resolveCredentials(preview.targets.map(target => target.accountId));
-        assertNoKnownSecrets({ targets: preview.targets, article: input.article });
+        assertNoKnownSecrets({ targets: preview.targets, article: input.article, video: input.video });
         if (signal?.aborted) throw new Error('Cancelled before publishing.');
         return this.execute(input, preview.targets, credentials, hash, signal, undefined, undefined, Boolean(existing));
     }
@@ -147,7 +157,7 @@ export class AgentPublisher {
             const expected = seal.accounts.find(account => account.accountId === target.accountId)?.fingerprint;
             if (!expected || !accountMatches(this.accounts, target.accountId, credentials.get(target.accountId)!, expected)) throw new Error('An account or its credentials changed after preview. Preview the draft again before publishing.');
         }
-        assertNoKnownSecrets({ targets: seal.targets, article: input.article });
+        assertNoKnownSecrets({ targets: seal.targets, article: input.article, video: input.video });
         const staged = stageAssets(seal);
         try {
             if (signal?.aborted) throw new Error('Cancelled before publishing.');

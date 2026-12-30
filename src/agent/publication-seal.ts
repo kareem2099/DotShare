@@ -16,27 +16,32 @@ export interface PublicationSeal {
     accounts: AccountSeal[];
 }
 
-function imageBytes(file: string): Buffer {
+/** Videos can be up to 2 GB (YouTube); the planner enforces each platform's own limit. */
+const MAX_BYTES = 2048 * 1024 * 1024;
+const PART = 8 * 1024 * 1024;
+
+/** SHA-256 of a file, read in parts so a large video never fills the memory. `copy` also writes those same bytes there. */
+function digestFile(file: string, copy?: string): string {
     const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+    let out: number | undefined;
     try {
         const stat = fs.fstatSync(fd);
-        // Videos can be up to 512 MB (X); the planner enforces each platform's own limit.
-        if (!stat.isFile() || stat.size < 1 || stat.size > 512 * 1024 * 1024) throw new Error('Preview media is missing, invalid or oversized.');
-        const bytes = Buffer.alloc(stat.size + 1);
+        if (!stat.isFile() || stat.size < 1 || stat.size > MAX_BYTES) throw new Error('Preview media is missing, invalid or oversized.');
+        if (copy) out = fs.openSync(copy, 'wx', 0o600);
+        const hash = createHash('sha256');
+        const part = Buffer.alloc(Math.min(PART, stat.size + 1));
         let length = 0;
-        while (length < bytes.length) {
-            const read = fs.readSync(fd, bytes, length, bytes.length - length, length);
-            if (!read) break;
-            length += read;
+        for (let read; length <= stat.size && (read = fs.readSync(fd, part, 0, part.length, length)) > 0; length += read) {
+            hash.update(part.subarray(0, read));
+            for (let written = 0; out !== undefined && written < read;) written += fs.writeSync(out, part, written, read - written);
         }
         if (length !== stat.size) throw new Error('Image changed while being read. Preview the draft again.');
-        return bytes.subarray(0, length);
-    } finally { fs.closeSync(fd); }
+        return hash.digest('hex');
+    } finally { fs.closeSync(fd); if (out !== undefined) fs.closeSync(out); }
 }
-const digest = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
 export function sealAssets(targets: PlannedTarget[]): AssetSeal[] {
-    const files = [...new Set(targets.filter(target => target.platform !== 'devto').flatMap(target => target.posts.flatMap(post => post.media)))];
-    return files.map(file => ({ path: file, sha256: digest(imageBytes(file)) }));
+    const files = [...new Set(targets.filter(target => target.platform !== 'devto').flatMap(target => [...target.posts.flatMap(post => post.media), ...(target.thumbnail ? [target.thumbnail] : [])]))];
+    return files.map(file => ({ path: file, sha256: digestFile(file) }));
 }
 /** A browser-connected account is identified by its sign-in, not its rotating tokens. */
 function identity(credentials: Record<string, string>): Record<string, string> {
@@ -60,20 +65,19 @@ export function stageAssets(seal: PublicationSeal): { targets: PlannedTarget[]; 
     try {
         const files = new Map<string, string>();
         for (const [index, asset] of seal.assets.entries()) {
-            const bytes = imageBytes(asset.path);
-            if (digest(bytes) !== asset.sha256) throw new Error('An image changed after preview. Preview the draft again before publishing.');
             const folder = path.join(directory, String(index));
             fs.mkdirSync(folder, { mode: 0o700 });
             const file = path.join(folder, path.basename(asset.path));
-            fs.writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' });
+            if (digestFile(asset.path, file) !== asset.sha256) throw new Error('An image changed after preview. Preview the draft again before publishing.');
             files.set(asset.path, file);
         }
-        const targets = seal.targets.map(target => ({ ...target, posts: target.posts.map(post => ({ ...post, media: post.media.map(ref => {
-            if (target.platform === 'devto') return ref;
+        const snapshot = (ref: string): string => {
             const staged = files.get(ref);
             if (!staged) throw new Error('Preview image snapshot is incomplete. Preview the draft again.');
             return staged;
-        }) })) }));
+        };
+        const targets = seal.targets.map(target => ({ ...target, ...(target.thumbnail && { thumbnail: snapshot(target.thumbnail) }),
+            posts: target.posts.map(post => ({ ...post, media: target.platform === 'devto' ? post.media : post.media.map(snapshot) })) }));
         return { targets, dispose };
     } catch (error) { dispose(); throw error; }
 }

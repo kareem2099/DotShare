@@ -6,7 +6,7 @@ import { AgentPublisher, safeError } from './publisher';
 import { compareText, fingerprint, matchesFingerprint, Operation } from './journal';
 import { StorageSecurityError } from '../security/private-files';
 import { withFileLock } from '../security/locks';
-import { accountIdSchema, platformSchema, postSchema, requestIdSchema, overrideSchema } from './schema';
+import { accountIdSchema, platformSchema, postSchema, requestIdSchema, overrideSchema, aiDisclosureSchema, videoSchema } from './schema';
 import { PublicationSeal, sealAssets, sealAccounts, stageAssets } from './publication-seal';
 import { Preview, PlannedTarget, resolveAccountContent, characterCount } from './preview';
 import { mediaKind } from '../platforms/media';
@@ -24,6 +24,7 @@ const patchSchema = z.object({
     posts: postSchema.shape.posts.nullable(), overrides: postSchema.shape.overrides.unwrap().nullable().optional(),
     article: postSchema.shape.article.nullable(),
     firstComment: postSchema.shape.firstComment.unwrap().nullable().optional(),
+    aiDisclosure: aiDisclosureSchema.nullable().optional(), video: videoSchema.nullable().optional(),
 }).strict();
 export const createDraftSchema = z.object({ title: z.string().trim().min(1).max(200).default('Untitled draft'), content: draftContentSchema }).strict();
 export const getDraftSchema = z.object({ draftId: draftIdSchema }).strict();
@@ -44,6 +45,8 @@ const targetSchema = z.object({
     accountId: accountIdSchema, platform: platformSchema, characterLimit: z.number().positive(), maxMedia: z.number().nonnegative(),
     posts: z.array(z.object({ text: z.string(), media: z.array(z.string()), characters: z.number().nonnegative() }).strict()).min(1).max(100),
     firstComment: z.string().optional(),
+    aiDisclosure: z.object({ type: aiDisclosureSchema, as: z.enum(['label', 'text']) }).strict().optional(),
+    thumbnail: z.string().optional(),
 }).strict();
 const previewSchema = z.object({ valid: z.boolean(), targets: z.array(targetSchema), errors: z.array(z.string()), warnings: z.array(z.string()) }).strict();
 const hashSchema = z.string().regex(/^[a-f0-9]{64}$/);
@@ -164,6 +167,7 @@ export class AgentDrafts {
                 return { accountId, platform: account.platform, name: account.name,
                     source: Object.prototype.hasOwnProperty.call(draft.content.overrides, accountId) ? 'account' : 'base',
                     ...content, ...(draft.content.article && { article: draft.content.article }),
+                    ...(draft.content.video && account.platform === 'youtube' && { video: draft.content.video }),
                     characterCounts: (content.posts || [{ text: content.text }]).map(part => characterCount(part.text, account.platform)),
                     characterLimit: savedPreview?.characterLimit ?? PLATFORM_CONFIGS[account.platform].maxChars,
                     limitSource: savedPreview ? 'saved-preview' : 'platform-default',
@@ -206,6 +210,8 @@ export class AgentDrafts {
             if (content.posts === null) delete content.posts;
             if (content.article === null) delete content.article;
             if (content.firstComment === null) delete content.firstComment;
+            if (content.aiDisclosure === null) delete content.aiDisclosure;
+            if (content.video === null) delete content.video;
             if (content.overrides === null) content.overrides = {};
             record.content = draftContentSchema.parse(content); this.contentSize(record.content);
             if (input.title !== undefined) record.title = input.title;
@@ -258,6 +264,7 @@ export class AgentDrafts {
                 if (!(CLOUD_PLATFORMS as readonly string[]).includes(platform)) problems.push(`${platform}: DotSuite can't schedule this platform; publish it with publish_draft instead.`);
                 if (targets.some(target => target.posts.length > 1)) problems.push(`${platform}: scheduled posts can't be threads yet. Shorten it to one post in a variant, or publish the thread now.`);
                 if (targets.some(target => target.posts[0].media.some(file => mediaKind(file) === 'video'))) problems.push(`${platform}: DotSuite schedules images and GIFs, not videos yet. Publish the video now instead.`);
+                if (targets.some(target => target.aiDisclosure?.as === 'label')) problems.push(`${platform}: scheduled posts can't carry ${PLATFORM_CONFIGS[platform].name}'s AI label yet. Publish now to keep it.`);
                 if (targets.some(target => target.firstComment)) problems.push(`${platform}: scheduled posts can't add a first comment yet. Move the link into the post or publish now.`);
                 if (targets.some(target => fingerprint(target.posts) !== fingerprint(first.posts))) problems.push(`${platform}: DotSuite has one connection per platform, so all ${platform} accounts in the draft need the same text.`);
                 return { platform: platform as CloudDraftPost['platform'], accountIds: targets.map(target => target.accountId), text: first.posts[0].text, media: first.posts[0].media };

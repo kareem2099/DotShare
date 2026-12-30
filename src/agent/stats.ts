@@ -62,6 +62,7 @@ export class AgentStats {
         if (result.platform === 'x' && this.accounts.xViaDotSuite(result.accountId)) {
             return { ...base, posts: receipts.map(({ id, url }) => ({ id, url })), unavailable: 'X statistics aren\'t available for accounts that post through DotSuite.' };
         }
+        if (result.platform === 'youtube') return { ...base, posts: receipts.map(({ id, url }) => ({ id, url })), unavailable: 'DotShare only has permission to upload to YouTube, not to read statistics. See YouTube Studio.' };
         if (result.platform === 'telegram' || result.platform === 'discord') return { ...base, posts: receipts.map(({ id, url }) => ({ id, url })), unavailable: `${result.platform === 'telegram' ? 'Telegram bots' : 'Discord webhooks'} can't read message metrics.` };
         try {
             const metrics = await this.read(result.platform, result.accountId, receipts);

@@ -36,6 +36,7 @@ export class AnalyticsService {
             blueskyShares:  platformCounts['bluesky']  ?? 0,
             mastodonShares: platformCounts['mastodon'] ?? 0,
             devtoShares:    platformCounts['devto']    ?? 0,
+            youtubeShares:  platformCounts['youtube']  ?? 0,
 
             successRate
         };

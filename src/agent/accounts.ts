@@ -9,6 +9,7 @@ import { normalizeMastodonInstance } from '../platforms/mastodon';
 import { normalizeBlueskyIdentifier } from '../platforms/bluesky';
 import { AccountInput, accountInputSchema, accountIdSchema, CREDENTIAL_FIELDS, footerSchema, OPTIONAL_CREDENTIAL_FIELDS, Platform } from './schema';
 import { refreshXToken, XRefresher } from './token-refresh';
+import { isGoogleClientId, refreshYouTubeToken, YouTubeRefresher } from '../platforms/youtube-auth';
 
 export interface Account { id: string; name: string; platform: Platform; footer?: string; }
 export const defaultAgentHome = (): string => process.env.DOTSHARE_HOME || path.join(os.homedir(), '.dotshare');
@@ -22,6 +23,8 @@ export class AccountStore {
     readonly files: LocalVault;
     /** Swaps an X refresh token through dotsuite.dev; replaceable in tests. */
     xRefresher: XRefresher = refreshXToken;
+    /** Gets an hour-long YouTube access token from Google; replaceable in tests. */
+    youTubeRefresher: YouTubeRefresher = refreshYouTubeToken;
     constructor(home = defaultAgentHome(), private readonly secrets: CliCredentialStore = new OsCredentialStore()) {
         this.home = path.resolve(home); this.files = new LocalVault(this.home, secrets);
     }
@@ -71,6 +74,7 @@ export class AccountStore {
             input.credentials.identifier = normalizeBlueskyIdentifier(input.credentials.identifier);
             if (!input.credentials.identifier) throw new Error('Enter your Bluesky handle, such as name.bsky.social.');
         }
+        if (input.platform === 'youtube' && !isGoogleClientId(input.credentials.clientId)) throw new Error('Connect YouTube in the browser: dotshare-agent accounts connect <id> --platform youtube');
         if (input.platform === 'telegram' && !/^[0-9]+:[A-Za-z0-9_-]+$/.test(input.credentials.botToken)) throw new Error('Invalid Telegram bot token format.');
         if (input.platform === 'discord') {
             const url = new URL(input.credentials.webhookUrl);
@@ -99,8 +103,8 @@ export class AccountStore {
     }
 
     /**
-     * Credentials ready to use now. An X account connected in the browser gets a
-     * new access token when the current one has under five minutes left. X rotates
+     * Credentials ready to use now. An X or YouTube account connected in the browser gets
+     * a new access token when the current one has under five minutes left. X rotates
      * refresh tokens, so the new pair is saved before it is used; if another
      * process refreshed first, its saved pair is used instead.
      */
@@ -108,6 +112,14 @@ export class AccountStore {
         const credentials = this.credentials(id);
         const account = this.get(id);
         const expiresAt = Number(credentials.expiresAt || 0) * 1000;
+        if (account.platform === 'youtube') {
+            if (credentials.accessToken && expiresAt - now > 5 * 60 * 1000) return credentials;
+            const token = await this.youTubeRefresher(credentials.refreshToken, { id: credentials.clientId, secret: credentials.clientSecret });
+            const next = { ...credentials, accessToken: token.accessToken, expiresAt: String(token.expiresAt) };
+            // Reconnected meanwhile: keep the new sign-in.
+            if (this.credentials(id).refreshToken === credentials.refreshToken) this.add({ ...account, credentials: next });
+            return next;
+        }
         if (account.platform !== 'x' || !credentials.refreshToken || !expiresAt || expiresAt - now > 5 * 60 * 1000) return credentials;
         let token;
         try { token = await this.xRefresher(credentials.refreshToken); }

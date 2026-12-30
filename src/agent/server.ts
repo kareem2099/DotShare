@@ -5,10 +5,11 @@ import axios from 'axios';
 import { hardenHttp } from '../security/http';
 import { AgentPublisher, safeError } from './publisher';
 import { AgentCloud } from './cloud';
-import { postSchema, publishSchema, scheduleSchema, requestIdSchema } from './schema';
+import { accountIdSchema, postSchema, publishSchema, scheduleSchema, requestIdSchema } from './schema';
 import { PLATFORM_CONFIGS } from '../platforms/platform-config';
 import { AgentDrafts, DraftView, createDraftSchema, getDraftSchema, listDraftsSchema, updateDraftSchema, previewDraftSchema, publishDraftSchema, scheduleDraftSchema, setDraftVariantSchema } from './drafts';
 import { AgentStats, postStatsSchema } from './stats';
+import { accountPlaylists } from './playlists';
 import { AgentTemplates, saveTemplateSchema, getTemplateSchema, listTemplatesSchema, deleteTemplateSchema, renderTemplateSchema, createDraftFromTemplateSchema } from './templates';
 
 const outputSchema = z.object({ success: z.boolean(), data: z.unknown().optional(), error: z.string().optional() });
@@ -23,9 +24,12 @@ DotShare publishes user-authorized content to named accounts.
 4. On timeout, reconnect and reuse the SAME requestId or call get_operation. Never issue a new ID to bypass a running/uncertain/needs_review result. Inspect destination accounts first. Results preserve receipts for already published thread parts.
    Failed (operation status failed, account status not_sent) means nothing was sent, or only the first parts of a thread: no network, the platform refused, or an upload failed before posting. Each result's error says why. With the user's go-ahead, publish again with the SAME requestId: it retries only what wasn't sent and continues a thread from where it stopped. A Failed draft that posted nothing anywhere can also be edited; then preview again and use a new requestId. NeedsReview is different: it may have been posted, so never retry it.
 5. A requestId is retained on disk without automatic expiry. Repeating an identical action intentionally needs a new user-authorized requestId.
-6. Local accounts and DotSuite cloud connections are separate. Scheduling uses the accounts connected to DotSuite, selected by platform. No tool uploads local credentials; the user does that in their own terminal with dotshare-agent cloud sync <account>, or from the VS Code extension. Prefer schedule_draft for a previewed draft: one post per platform with its own text, local images uploaded to DotSuite. schedule_post sends one text to several platforms with public HTTPS image URLs. Cloud posts can't be threads or carry a LinkedIn first comment.
+6. Local accounts and DotSuite cloud connections are separate. Scheduling uses the accounts connected to DotSuite, selected by platform. No tool uploads local credentials; the user does that in their own terminal with dotshare-agent cloud sync <account>, or from the VS Code extension. Prefer schedule_draft for a previewed draft: one post per platform with its own text, local images uploaded to DotSuite. schedule_post sends one text to several platforms with public HTTPS image URLs. Cloud posts can't be threads, YouTube videos or posts with X's own AI label, or carry a LinkedIn first comment.
 7. Use timezone-qualified future timestamps for scheduling. list_scheduled_posts returns IDs for cancel_scheduled_post, and recent failed posts with their reason. Before scheduling, check list_cloud_connections: a connection whose last post failed needs the user to update and sync it (VS Code scheduling view or dotshare-agent cloud sync <account> in their terminal); never sync credentials yourself.
 Media: local files inside configured DOTSHARE_MEDIA_ROOTS (relative paths are looked up inside those roots). Images PNG/JPEG everywhere, WebP on Bluesky/Mastodon/Discord. MP4/MOV videos on X, Bluesky, LinkedIn, Mastodon, Telegram and Discord (WebM on Mastodon/Discord); GIFs on X, Mastodon, Telegram and Discord. Scheduled posts and X through DotSuite take images and GIFs, not videos. On X, Bluesky and Mastodon a video or GIF must be the post's only media. preview_post reports each platform's size limit. Dev.to requires article metadata and public HTTPS image URLs.
+YouTube: one local MP4, MOV or WebM video plus video {title, tags?, privacy, madeForKids}; text is the description (no < or >). Ask the user whether the video is made for kids and who may watch; privacy is private unless they say otherwise. A public video is visible to everyone as soon as YouTube has processed it, so upload as public only when the user said so. If the receipt has warnings, tell the user. YouTube itself decides whether a file is a Short (vertical or square, up to 3 minutes) or a regular video; the preview's warnings say which, so tell the user, and there is no setting to change it.
+YouTube thumbnail and playlist: video.thumbnail is a local JPEG or PNG (16:9, at least 1280x720; 9:16 for a Short). DotShare doesn't make images here: use one the user gives you, or make one with your own image tool when they ask and show it to them before publishing. Pick video.playlistId from list_youtube_playlists, or set video.newPlaylist only when the user asks for a new playlist. Both are applied after the upload: if one fails the video is still published and its receipt has warnings. Report those, and never upload the video again to fix them; the user can finish in YouTube Studio.
+AI disclosure: aiDisclosure says what AI did in the post: assisted (helped write it), media (AI-generated images, video or voice) or generated (AI made it). It is the user's statement: ask once if they haven't said, never guess, and never leave out or weaken what they told you. X and YouTube (posts with media) and Dev.to get the platform's own AI label; everywhere else preview adds one line at the end, so don't write it yourself. overrides can set it per account; none leaves it out there.
 Bluesky: links, #hashtags and @handle.domain mentions become clickable; a mention whose handle doesn't resolve stays plain text.
 Stats: get_post_stats reads current engagement for a published requestId or draftId (read-only).
 LinkedIn: firstComment (top level or per account) is posted as the first comment right after the post, e.g. to put the article link there instead of the post body; other platforms ignore it with a preview warning.
@@ -95,7 +99,7 @@ export function createAgentServer(publisher = new AgentPublisher(), cloud = new 
         inputSchema: listDraftsSchema, outputSchema, annotations: readOnly,
     }, async input => guarded(() => drafts.list(input)));
     server.registerTool('update_draft', {
-        title: 'Edit a saved draft', description: 'Patch draft content/title using the expectedRevision from get_draft. Preserves omitted fields, increments revision and invalidates preview. Set posts/article to null to clear; overrides:null clears overrides. Does not edit an already published post.',
+        title: 'Edit a saved draft', description: 'Patch draft content/title using the expectedRevision from get_draft. Preserves omitted fields, increments revision and invalidates preview. Set posts/article/video/aiDisclosure to null to clear; overrides:null clears overrides. Does not edit an already published post.',
         inputSchema: updateDraftSchema, outputSchema, annotations: { ...localWrite, idempotentHint: false },
     }, async input => guarded(() => ({ draft: drafts.update(input) })));
     server.registerTool('preview_draft', {
@@ -107,13 +111,17 @@ export function createAgentServer(publisher = new AgentPublisher(), cloud = new 
         inputSchema: publishDraftSchema, outputSchema, annotations: write,
     }, async (input, context) => guarded(() => drafts.publish(input, context.mcpReq.signal), data => ['Published', 'SavedRemotely'].includes((data as { draft: DraftView }).draft.status)));
     server.registerTool('schedule_draft', {
-        title: 'Schedule the saved preview', description: 'Use only when the user explicitly asks to schedule this previewed draft. Sends one DotSuite cloud post per platform with that platform\'s own text and images (local images are uploaded to DotSuite), using the accounts connected in the DotSuite dashboard. Single posts only: no threads, LinkedIn first comments, Discord or Dev.to, and one text per platform. Same revision/previewId rules and stable requestId as publish_draft. Scheduled is not yet public.',
+        title: 'Schedule the saved preview', description: 'Use only when the user explicitly asks to schedule this previewed draft. Sends one DotSuite cloud post per platform with that platform\'s own text and images (local images are uploaded to DotSuite), using the accounts connected in the DotSuite dashboard. Single posts only: no threads, LinkedIn first comments, Discord, Dev.to, YouTube or posts needing the AI label X shows, and one text per platform. Same revision/previewId rules and stable requestId as publish_draft. Scheduled is not yet public.',
         inputSchema: scheduleDraftSchema, outputSchema, annotations: write,
     }, async input => guarded(() => drafts.schedule(input, cloud), data => (data as { draft: DraftView }).draft.status === 'Scheduled'));
     server.registerTool('list_accounts', {
         title: 'List DotShare accounts', description: 'List configured local publishing accounts and supported features, without reading or returning credentials.',
         inputSchema: z.object({}).strict(), outputSchema, annotations: readOnly,
     }, async () => guarded(() => ({ accounts: publisher.accounts.list().map(account => ({ ...account, capabilities: PLATFORM_CONFIGS[account.platform] })) })));
+    server.registerTool('list_youtube_playlists', {
+        title: 'List YouTube playlists', description: 'List a connected YouTube channel\'s own playlists, for video.playlistId. Read-only. Works only when the user allowed playlists for the account; otherwise the error has the command they can run.',
+        inputSchema: z.object({ accountId: accountIdSchema }).strict(), outputSchema, annotations: { ...readOnly, openWorldHint: true },
+    }, async ({ accountId }) => guarded(async () => ({ playlists: await accountPlaylists(publisher.accounts, accountId) })));
     server.registerTool('preview_post', {
         title: 'Preview a post or thread', description: 'Validate exact content and images for each named account. Returns planned thread parts and errors. Does not publish or upload images; Mastodon limits may be fetched.',
         inputSchema: postSchema, outputSchema, annotations: { ...readOnly, openWorldHint: true },
@@ -137,7 +145,7 @@ export function createAgentServer(publisher = new AgentPublisher(), cloud = new 
     }));
     const stats = new AgentStats(publisher.accounts, undefined, id => drafts.get(id).publication?.requestId);
     server.registerTool('get_post_stats', {
-        title: 'Read post engagement', description: 'Read current likes, reposts, replies, quotes, impressions (X), views/reactions/comments (Dev.to) for a published operation or draft, per account and thread part. Read-only; Telegram and Discord have no metrics, LinkedIn needs read access the app may lack, and X depends on the API plan. Numbers change over time.',
+        title: 'Read post engagement', description: 'Read current likes, reposts, replies, quotes, impressions (X), views/reactions/comments (Dev.to) for a published operation or draft, per account and thread part. Read-only; Telegram, Discord and YouTube uploads have no metrics, LinkedIn needs read access the app may lack, and X depends on the API plan. Numbers change over time.',
         inputSchema: postStatsSchema, outputSchema, annotations: { ...readOnly, openWorldHint: true, idempotentHint: false },
     }, async input => guarded(() => stats.get(input)));
     server.registerTool('list_history', {
@@ -152,7 +160,7 @@ export function createAgentServer(publisher = new AgentPublisher(), cloud = new 
         return { platforms: connections.map(c => c.platform), connections };
     }));
     server.registerTool('schedule_post', {
-        title: 'Schedule a cloud post', description: 'Schedule only when the user explicitly requests it. Uses existing DotSuite dashboard connections, not local account IDs. Accepts a single post and public HTTPS image URLs. Discord and Dev.to cannot be scheduled. No cloud credential sync, threads, or local file uploads. Preserve requestId on retries.',
+        title: 'Schedule a cloud post', description: 'Schedule only when the user explicitly requests it. Uses existing DotSuite dashboard connections, not local account IDs. Accepts a single post and public HTTPS image URLs. Discord, Dev.to and YouTube cannot be scheduled. No cloud credential sync, threads, or local file uploads. Preserve requestId on retries.',
         inputSchema: scheduleSchema, outputSchema, annotations: write,
     }, async input => guarded(() => cloud.schedule(input), data => (data as Awaited<ReturnType<AgentCloud['schedule']>>).operation.status === 'completed'));
     server.registerTool('list_scheduled_posts', {

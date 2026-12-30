@@ -18,6 +18,11 @@
           "slug": "publishing-library",
           "title": "Use the Publishing Library",
           "file": "PUBLISHING_LIBRARY.md"
+        },
+        {
+          "slug": "youtube",
+          "title": "Upload to YouTube",
+          "file": "YOUTUBE.md"
         }
       ]
     }

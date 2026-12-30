@@ -100,6 +100,8 @@ export default [
                 HTMLElement: 'readonly',
                 HTMLAnchorElement: 'readonly',
                 HTMLCanvasElement: 'readonly',
+                HTMLImageElement: 'readonly',
+                Option: 'readonly',
                 DragEvent: 'readonly',
                 MouseEvent: 'readonly',
                 Element: 'readonly',

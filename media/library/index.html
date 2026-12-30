@@ -38,6 +38,21 @@
         <div id="draft-message-wrap"><label>Message<textarea id="draft-text" rows="10" placeholder="Write your post…" dir="auto"></textarea></label><label>Images, one path or URL per line<textarea id="draft-media" rows="2" placeholder="Allowed local image paths; public HTTPS URLs for Dev.to"></textarea></label><button id="choose-images" class="quiet">Choose images</button><p class="hint">Local images must be inside your configured image directories. Dev.to uses public HTTPS image URLs.</p></div>
         <div id="draft-thread-wrap" hidden><div id="draft-parts"></div><button id="add-draft-part" class="quiet">Add thread part</button></div>
         <label class="check"><input id="draft-auto-split" type="checkbox">Automatically split long text on supported platforms</label>
+        <label>Was AI used in this post?<select id="draft-ai">
+          <option value="">Not stated</option>
+          <option value="assisted">AI helped write it</option>
+          <option value="media">It has AI-made images, video or voice</option>
+          <option value="generated">AI made it</option>
+        </select></label><p class="hint">X, YouTube and Dev.to show their own AI label where it fits. Other platforms get a short line at the end.</p>
+        <details id="video-details"><summary>YouTube video details</summary><label class="check"><input id="video-enabled" type="checkbox">Include YouTube details</label><div id="video-fields">
+          <p class="hint">The message is the description, and the media above must be one video.</p>
+          <label>Video title<input id="video-title" maxlength="100" dir="auto"></label><label>Tags, comma separated<input id="video-tags"></label>
+          <label>Who can watch<select id="video-privacy"><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></label>
+          <label>Is it made for kids?<select id="video-kids"><option value="">Not answered</option><option value="no">No</option><option value="yes">Yes</option></select></label>
+          <label>Thumbnail file path (JPEG or PNG)<input id="video-thumbnail" dir="auto"></label>
+          <label>Playlist ID<input id="video-playlist" maxlength="64"></label><label>Or create a playlist called<input id="video-new-playlist" maxlength="150" dir="auto"></label>
+          <p class="hint">Playlists need the playlist permission. Run dotshare-agent accounts playlists &lt;account&gt; in a terminal to see the IDs.</p>
+        </div></details>
         <details id="article-details"><summary>Dev.to article details</summary><label class="check"><input id="article-enabled" type="checkbox">Include article metadata</label><div id="article-fields">
           <label>Article title<input id="article-title" maxlength="128"></label><label>Tags, comma separated<input id="article-tags" placeholder="typescript, opensource"></label>
           <label>Description<textarea id="article-description" rows="2" maxlength="500"></textarea></label><label>Canonical HTTPS URL<input id="article-canonical"></label><label>Cover image HTTPS URL<input id="article-cover"></label><label>Series<input id="article-series"></label>

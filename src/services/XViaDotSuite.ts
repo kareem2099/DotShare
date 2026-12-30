@@ -25,7 +25,7 @@ const usd = (micros: number): string => `$${(micros / 1_000_000).toFixed(micros 
 export const formatXCharge = (r: XPublishResult): string => `X charged ${usd(r.chargedMicros)} · ${usd(r.remainingMicros)} left this month`;
 
 /** Publishes a post or thread to X through DotSuite. Throws with a readable message. */
-export async function publishXViaDotSuite(context: vscode.ExtensionContext, parts: XPart[]): Promise<XPublishResult> {
+export async function publishXViaDotSuite(context: vscode.ExtensionContext, parts: XPart[], aiMedia = false): Promise<XPublishResult> {
     if (!await DotShareAuth.getToken(context)) {
         throw new Error('X is connected through your DotSuite account. Sign in to DotSuite in DotShare\'s Settings to post to X.');
     }
@@ -39,7 +39,7 @@ export async function publishXViaDotSuite(context: vscode.ExtensionContext, part
             if (!upload.success || !upload.url) throw new Error(upload.message || 'Image upload to DotSuite failed.');
             mediaUrls.push(upload.url);
         }
-        posts.push({ text: part.text, media_urls: mediaUrls });
+        posts.push({ text: part.text, media_urls: mediaUrls, ...(aiMedia && mediaUrls.length && { made_with_ai: true }) });
     }
     const response = await secureFetch(`${DotShareAuth.getApiBaseUrl()}/v1/x/posts`, {
         method: 'POST',

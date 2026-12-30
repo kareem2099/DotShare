@@ -209,8 +209,18 @@ function renderDraft(): void {
     byId<HTMLInputElement>('article-public').checked = article?.published ?? true;
     const toggleArticle = (): void => { byId('article-fields').hidden = !byId<HTMLInputElement>('article-enabled').checked; };
     toggleArticle(); byId('article-enabled').addEventListener('change', toggleArticle);
+    byId<HTMLSelectElement>('draft-ai').value = current.content.aiDisclosure || '';
+    const video = current.content.video;
+    byId<HTMLInputElement>('video-enabled').checked = !!video;
+    byId<HTMLDetailsElement>('video-details').open = !!video;
+    setValue('video-title', video?.title || ''); setValue('video-tags', video?.tags.join(', ') || '');
+    byId<HTMLSelectElement>('video-privacy').value = video?.privacy || 'private';
+    byId<HTMLSelectElement>('video-kids').value = video?.madeForKids === undefined ? '' : video.madeForKids ? 'yes' : 'no';
+    setValue('video-thumbnail', video?.thumbnail || ''); setValue('video-playlist', video?.playlistId || ''); setValue('video-new-playlist', video?.newPlaylist || '');
+    const toggleVideo = (): void => { byId('video-fields').hidden = !byId<HTMLInputElement>('video-enabled').checked; };
+    toggleVideo(); byId('video-enabled').addEventListener('change', toggleVideo);
     const shared = byId('save-draft').closest('.card')!;
-    shared.querySelectorAll('input,textarea').forEach(input => input.addEventListener('input', () => markDirty('draft')));
+    shared.querySelectorAll('input,textarea,select').forEach(input => input.addEventListener('input', () => markDirty('draft')));
     byId('save-draft').addEventListener('click', () => void action(async () => {
         const ids = selectedAccounts();
         const articleData = byId<HTMLInputElement>('article-enabled').checked ? {
@@ -218,7 +228,14 @@ function renderDraft(): void {
             ...(value('article-description') && { description: value('article-description') }), ...(value('article-canonical') && { canonicalUrl: value('article-canonical') }),
             ...(value('article-cover') && { coverImage: value('article-cover') }), ...(value('article-series') && { series: value('article-series') }),
         } : null;
-        const patch = { accountIds: ids, text: thread.checked ? '' : value('draft-text'), media: thread.checked ? [] : lines(value('draft-media')),
+        const videoRest = { ...video }; delete videoRest.madeForKids; delete videoRest.thumbnail; delete videoRest.playlistId; delete videoRest.newPlaylist;
+        const kids = byId<HTMLSelectElement>('video-kids').value;
+        const videoData = byId<HTMLInputElement>('video-enabled').checked ? {
+            ...videoRest, title: value('video-title'), tags: value('video-tags').split(',').map(tag => tag.trim()).filter(Boolean),
+            privacy: byId<HTMLSelectElement>('video-privacy').value, ...(kids && { madeForKids: kids === 'yes' }),
+            ...(value('video-thumbnail').trim() && { thumbnail: value('video-thumbnail').trim() }), ...(value('video-playlist').trim() && { playlistId: value('video-playlist').trim() }), ...(value('video-new-playlist').trim() && { newPlaylist: value('video-new-playlist').trim() }),
+        } : null;
+        const patch = { accountIds: ids, aiDisclosure: byId<HTMLSelectElement>('draft-ai').value || null, video: videoData, text: thread.checked ? '' : value('draft-text'), media: thread.checked ? [] : lines(value('draft-media')),
             posts: thread.checked ? parts.read() : null, article: articleData, autoSplit: byId<HTMLInputElement>('draft-auto-split').checked,
             overrides: Object.fromEntries(Object.entries(current.content.overrides).filter(([id]) => ids.includes(id))),
         };
@@ -252,7 +269,7 @@ function renderDraft(): void {
                     ? 'Part of this was posted, and the rest wasn’t sent. Publish again to continue from where it stopped; it can’t be edited.'
                     : 'Nothing was posted. Publish again to retry, or edit the draft and prepare a new preview.'
                     : 'This draft has a publication attempt. Inspect its saved outcome and destination accounts before taking further action. It will not be resent automatically.';
-        if (isLocked(current)) shared.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>('input,textarea,button').forEach(input => { input.disabled = true; });
+        if (isLocked(current)) shared.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement | HTMLSelectElement>('input,textarea,button,select').forEach(input => { input.disabled = true; });
     }
     renderVariants(); renderReview(); syncDraftActions();
 }
@@ -294,7 +311,9 @@ function editVariant(accountId: string): void {
     toggle(); mode.addEventListener('change', toggle); inherit.addEventListener('change', toggle);
     parent.querySelectorAll('input,textarea').forEach(input => input.addEventListener('input', () => markDirty('variant')));
     const controls = el('div', undefined, 'actions'); controls.append(button('Save account version', () => void action(async () => {
-        const variant = mode.checked ? { posts: parts.read() } : { text: text.value, ...(!inherit.checked && { media: lines(media.value) }) };
+        // Fields this form doesn't show stay as they are.
+        const kept = { ...current.content.overrides[accountId] }; delete kept.text; delete kept.media; delete kept.posts;
+        const variant = mode.checked ? { ...kept, posts: parts.read() } : { ...kept, text: text.value, ...(!inherit.checked && { media: lines(media.value) }) };
         await tool('set_draft_variant', { draftId: current.id, expectedRevision: current.revision, accountId, variant });
         clean(); await openItem(current.id); notice('Account version saved. Prepare a new preview.', 'success');
     }), 'primary'), button('Cancel', () => void action(discard), 'quiet'));
@@ -307,6 +326,7 @@ function renderReview(): void {
     if (plan?.errors.length) parent.append(el('p', plan.errors.join('\n'), 'error-list'));
     if (current.preview) {
         parent.append(el('p', `Saved preview · revision ${current.preview.revision} · ${new Date(current.preview.createdAt).toLocaleString()}`, 'hint'));
+        if (current.content.video) parent.append(el('p', `YouTube video: ${current.content.video.title} · ${current.content.video.privacy}${current.content.video.thumbnail ? ` · thumbnail: ${current.content.video.thumbnail}` : ''}${current.content.video.newPlaylist ? ` · new playlist: ${current.content.video.newPlaylist}` : current.content.video.playlistId ? ` · playlist: ${current.content.video.playlistId}` : ''}`, 'hint'));
         if (current.content.article) parent.append(el('p', `Dev.to article: ${current.content.article.title} · ${current.content.article.published ? 'Public article on publication' : 'Remote draft only'}`, 'hint'));
         for (const target of current.preview.plan.targets) {
             const group = el('section', undefined, 'post'); group.append(el('h3', `${target.accountId} · ${target.platform}`), el('p', `Limit: ${target.characterLimit} characters · ${target.maxMedia} images per post`, 'post-meta'));
@@ -326,6 +346,7 @@ function renderReview(): void {
                     const result = await request<{ opened: boolean }>('openLink', { url: receipt.url }); if (!result.opened) notice('This receipt link could not be opened.', 'warning');
                 }), 'receipt'));
                 else block.append(el('p', `Receipt ID: ${receipt.id}`, 'post-meta'));
+                if (receipt.warnings?.length) block.append(el('p', receipt.warnings.join('\n'), 'error-list'));
             }
             const failure = operation?.results.find(item => item.accountId === delivery.accountId)?.error;
             if (failure) block.append(el('p', failure, 'error-list'));
@@ -397,7 +418,7 @@ function renderTemplateEditor(source?: TemplateView, copy = false): void {
     const extra = field(advanced, 'Additional content fields (JSON)', JSON.stringify(contentExtra, null, 2), true); extra.classList.add('code-input');
     const platformCard = el('section', undefined, 'card'); form.append(platformCard); platformCard.append(el('h2', 'Platform versions'), el('p', 'Enable an alternate text for a platform. Otherwise it uses the shared message.', 'hint'));
     const platforms: { key: string; enabled: HTMLInputElement; text: HTMLInputElement | HTMLTextAreaElement; extra: HTMLInputElement | HTMLTextAreaElement }[] = [];
-    for (const key of ['linkedin', 'mastodon', 'x', 'bluesky', 'telegram', 'discord', 'devto']) {
+    for (const key of ['linkedin', 'mastodon', 'x', 'bluesky', 'telegram', 'discord', 'devto', 'youtube']) {
         const existing = source?.platformVariants[key as keyof TemplateView['platformVariants']];
         const block = el('div', undefined, 'template-platform'); platformCard.append(block);
         const enabled = check(block, key, !!existing); const body = el('div'); body.hidden = !enabled.checked; block.append(body);

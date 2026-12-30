@@ -17,7 +17,7 @@ export type CheckAccount = (store: AccountStore, account: Account) => Promise<Ac
 /** Identity checks only: no posts, uploads, scheduling or credential sync. An expiring X sign-in is refreshed first. */
 export const checkAccount: CheckAccount = async (store, account) => {
     const base = { id: account.id, platform: account.platform };
-    const browser = account.platform === 'linkedin' || account.platform === 'x';
+    const browser = ['linkedin', 'x', 'youtube'].includes(account.platform);
     const fix = `Reconnect in your terminal: dotshare-agent accounts ${browser ? 'connect' : 'add'} ${account.id} --platform ${account.platform}`;
     try {
         const credentials = await store.freshCredentials(account.id);
@@ -25,6 +25,11 @@ export const checkAccount: CheckAccount = async (store, account) => {
             const usage = await new AgentCloud(store).xUsage();
             return { ...base, status: usage.remaining_micros > 0 ? 'pass' : 'warn', identity: 'DotSuite',
                 message: `Posts through DotSuite. ${usd(usage.remaining_micros)} of this month's ${usd(usage.budget_micros)} X budget left; ${usage.posts_today} of ${usage.daily_post_limit} posts used today.` };
+        }
+        if (account.platform === 'youtube') {
+            // The upload permission can't read the channel; a fresh token proves Google still accepts the sign-in.
+            await store.youTubeRefresher(credentials.refreshToken, { id: credentials.clientId, secret: credentials.clientSecret });
+            return { ...base, status: 'pass', message: 'Google accepts the sign-in. DotShare doesn\'t read the channel, so it can\'t show its name.' };
         }
         const options = { timeout: 10000, maxRedirects: 0 };
         const bearer = { ...options, headers: { Authorization: `Bearer ${credentials.accessToken}` } };

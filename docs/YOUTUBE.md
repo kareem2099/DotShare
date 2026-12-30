@@ -1,0 +1,144 @@
+# YouTube
+
+DotShare uploads a video from your computer straight to your channel, with its title,
+description, tags, thumbnail and privacy, and can add it to a playlist. You sign in with
+Google directly: nothing goes through DotSuite. DotShare asks only for permission to
+upload videos; playlists need a second permission, which you turn on only if you want them.
+
+## Who can watch
+
+Videos are **private** unless you choose Unlisted or Public. A public video is visible to
+everyone as soon as YouTube has processed it. If your channel's own settings make YouTube
+use another privacy, DotShare tells you after the upload.
+
+(Until November 2026, YouTube locked videos from unreviewed Google Cloud projects as private.
+It [no longer does](https://developers.google.com/youtube/v3/revision_history).)
+
+## Connect
+
+- **VS Code:** open the DotShare sidebar, find the YouTube card and click **Connect with
+  Google**.
+- **Terminal:** `dotshare-agent accounts connect my-channel --platform youtube`
+
+If you manage several channels, Google asks which one to use. To use another channel
+later, disconnect and connect again (or add a second account in the terminal).
+
+If DotShare says it has no Google client yet, create your own below. It's free.
+
+By connecting, you agree to [YouTube's Terms of Service](https://www.youtube.com/t/terms).
+[DotShare's privacy policy](https://dotsuite.dev/en/dotshare/privacy) and
+[Google's](https://policies.google.com/privacy) apply.
+
+## Create your own Google client
+
+1. Open [Google Cloud](https://console.cloud.google.com/), create a project, and enable
+   **YouTube Data API v3** under **APIs & Services → Library**.
+2. Under **Google Auth Platform**, set an app name and your email. Choose **External**
+   as the audience, and add your own Google account under **Test users**.
+3. Under **Data access**, add the scope
+   `https://www.googleapis.com/auth/youtube.upload`, and for playlists also
+   `https://www.googleapis.com/auth/youtube`.
+4. Under **Clients**, create a client of type **Desktop app** and download its JSON
+   file.
+5. Use the file:
+   - **VS Code:** YouTube card → **Use your own Google client** → **Choose client file**.
+   - **Terminal:** `dotshare-agent accounts connect my-channel --platform youtube --google-client client.json`
+
+Google shows a warning that it hasn't verified the app. That is your own project, so
+you can continue. While the project's status is **Testing**, Google ends the sign-in
+after 7 days, and you connect again. To avoid that, open **Audience** in Google Cloud, click
+**Publish app**, and connect once more. The warning stays until Google has verified the
+app, and up to 100 people can use an unverified one.
+
+A Google Cloud project can upload 100 videos a day.
+
+## Post a video
+
+- **VS Code:** YouTube card → **Create Post**. Choose one video, write a title, answer
+  "Is it made for kids?" (YouTube requires it) and click Share. The text is the
+  description.
+- **AI agent:** "Upload demo.mp4 to my YouTube channel as unlisted." The agent previews
+  it first, and uploads only after you approve.
+- **Terminal:** `dotshare-agent publish --input video.json`
+
+```json
+{
+  "requestId": "demo-video-1",
+  "accountIds": ["my-channel"],
+  "text": "What the video shows.",
+  "media": ["/absolute/path/demo.mp4"],
+  "video": { "title": "DotShare in 60 seconds", "tags": ["vscode"], "privacy": "private", "madeForKids": false,
+             "thumbnail": "/absolute/path/cover.png", "newPlaylist": "Product demos" }
+}
+```
+
+| | Limit |
+|---|---|
+| File | One MP4, MOV or WebM, up to 2 GB |
+| Title | 100 characters, no `<` or `>` |
+| Description | 5,000 characters, no `<` or `>` |
+| Tags | 500 characters in total |
+| Thumbnail | JPEG or PNG, up to 50 MB; 16:9 and at least 1280×720 looks best |
+| Playlist | One per upload; a new one takes a title of up to 150 characters |
+
+A large upload continues where it stopped when the connection drops. In VS Code you see its
+progress and can cancel it. DotShare can't
+schedule videos, edit a video or read its stats.
+
+## Short or regular video
+
+YouTube has no setting for this. It [decides from the file](https://support.google.com/youtube/answer/15424877):
+
+| | Shape | Length | Best thumbnail |
+|---|---|---|---|
+| Short | Vertical or square, such as 1080×1920 | Up to 3 minutes | 1080×1920 |
+| Regular video | Horizontal, such as 1920×1080, or anything over 3 minutes | Any | 1280×720 or larger |
+
+As soon as you choose a video, DotShare reads its size and length, tells you which one it
+will be, and says what to change if you want the other. AI thumbnails are made in the matching
+shape. In the terminal and with an AI agent, the preview says it. DotShare can't read the size
+of a WebM file. YouTube blocks Shorts over 1 minute that contain copyrighted music.
+
+## Thumbnail
+
+Under **Thumbnail**, click **Choose image**, or **Make with AI**: describe the picture, add
+text if you want some, and choose a model. DotShare uses your own Gemini or OpenAI key from
+AI settings, sends it the video's title and description, and crops the result to 16:9, or 9:16 for a Short. Your
+provider charges your key for each image; Gemini's free tier doesn't include images. You see
+the thumbnail before you share. In the terminal and with an AI agent, give an image file.
+
+YouTube accepts custom thumbnails only from channels with a
+[verified phone number](https://www.youtube.com/verify). For Shorts, YouTube takes a
+thumbnail only after the video is processed, so DotShare waits up to 3 minutes for that.
+Without the playlist permission it can't see when YouTube is done; it then waits a minute
+and asks you to check the thumbnail in YouTube Studio.
+
+## Playlists
+
+Playlists need Google's "Manage your YouTube account" permission, because Google has no
+narrower one for them. DotShare uses it only to list your playlists, create one when you
+ask, and add the video you upload.
+
+- **VS Code:** in the YouTube composer, click **Allow playlists**, then choose one or
+  **New playlist…**
+- **Terminal:** `dotshare-agent accounts connect my-channel --platform youtube --playlists`,
+  then `dotshare-agent accounts playlists my-channel` shows the IDs for `playlistId`. To
+  give the permission back, disconnect and connect again without it.
+
+The thumbnail and the playlist are set after the upload. If one fails, the video is still on
+YouTube and DotShare tells you what is missing. Finish it in YouTube Studio; don't upload the
+video again.
+
+## Videos made with AI
+
+Choose what AI did under **Was AI used in this post?** For AI-made images, video or
+voice, DotShare turns on YouTube's own altered-content label. If AI only helped you write
+the text, it adds "Written with AI assistance." to the description. YouTube
+[doesn't ask for its label](https://support.google.com/youtube/answer/14328491) when AI only
+helped with things like the script, title or thumbnail.
+
+## Disconnect
+
+Click **Disconnect** on the card, or run `dotshare-agent accounts remove my-channel`.
+DotShare deletes the sign-in and tells Google to end it. You can also remove DotShare at
+[myaccount.google.com/connections](https://myaccount.google.com/connections).

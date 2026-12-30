@@ -3,6 +3,7 @@ export const window = {
     showInformationMessage: jest.fn(),
     showWarningMessage: jest.fn(),
     activeTextEditor: undefined,
+    withProgress: (_options: unknown, task: (progress: unknown, cancel: unknown) => unknown) => task({ report: () => undefined }, { isCancellationRequested: false }),
     createWebviewPanel: jest.fn(),
     createOutputChannel: jest.fn().mockReturnValue({
         appendLine: jest.fn(),
@@ -11,6 +12,8 @@ export const window = {
         dispose: jest.fn()
     })
 };
+
+export const ProgressLocation = { Notification: 15 };
 
 export const workspace = {
     getConfiguration: jest.fn().mockReturnValue({

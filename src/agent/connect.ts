@@ -6,10 +6,13 @@ import { Account, AccountStore } from './accounts';
 import { accountIdSchema } from './schema';
 import { connectBaseUrl } from './token-refresh';
 import { rememberSecret } from '../security/redaction';
+import { signInPage } from '../utils/sign-in-page';
+import { GoogleClient, signInToYouTube } from '../platforms/youtube-auth';
 
 /**
- * `dotshare-agent accounts connect <id> --platform linkedin|x`
+ * `dotshare-agent accounts connect <id> --platform linkedin|x|youtube`
  *
+ * YouTube signs in with Google directly (see platforms/youtube-auth). For the others:
  * Signs in through the browser instead of asking for a pasted token. The CLI
  * listens on 127.0.0.1 and sends dotsuite.dev a fresh X25519 public key and a
  * nonce. The tokens come back to that port encrypted to the key, so only this
@@ -45,9 +48,13 @@ export interface ConnectOptions {
     announce?: (url: string) => void;
     /** Replaceable in tests. */
     openBrowser?: (url: string) => void;
+    /** YouTube: the user's own Google client, instead of DotShare's. */
+    googleClient?: GoogleClient;
+    /** YouTube: also ask for the playlist permission. */
+    playlists?: boolean;
 }
 
-export interface ConnectResult { account: Account; expiresAt?: string; refreshable: boolean; via?: 'dotsuite'; }
+export interface ConnectResult { account: Account; expiresAt?: string; refreshable: boolean; via?: 'dotsuite'; playlists?: boolean; }
 
 /** Opens the system browser without a shell, so the URL can't be reinterpreted. */
 export function openBrowser(url: string): void {
@@ -76,16 +83,26 @@ export function openPayload(payload: string, privateKey: KeyObject, ownKey: Buff
     } catch { throw new Error('The sign-in result could not be verified. Run the command again.'); }
 }
 
-const page = (title: string, message: string, ok: boolean): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${title}</title>
-<style>:root{color-scheme:dark light}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;padding:16px}main{max-width:420px;text-align:center}.i{width:48px;height:48px;margin:0 auto 16px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:24px;background:${ok ? '#22c55e' : '#ef4444'}}p{opacity:.75}</style></head>
-<body><main><div class="i">${ok ? '✓' : '!'}</div><h1>${title}</h1><p>${message}</p></main></body></html>`;
-
 export async function connectAccount(store: AccountStore, options: ConnectOptions): Promise<ConnectResult> {
     const id = accountIdSchema.parse(options.id);
-    const platform = connectPlatformSchema.parse(options.platform);
+    const platform = connectPlatformSchema.or(z.literal('youtube')).parse(options.platform);
     const existing = store.list().find(account => account.id === id);
     if (existing && existing.platform !== platform) throw new Error('An existing account ID cannot change platform. Use a new ID.');
     const name = options.name?.trim() || existing?.name || id;
+    if (platform === 'youtube') {
+        // Reconnecting keeps the client and the permissions the account was connected with.
+        const saved = existing && store.credentials(id);
+        const { token, client, playlists } = await signInToYouTube({
+            playlists: options.playlists ?? saved?.playlists === 'yes',
+            client: options.googleClient || (saved?.clientId ? { id: saved.clientId, secret: saved.clientSecret } : undefined), announce: options.announce, timeoutMs: options.timeoutMs,
+            openBrowser: url => { if (options.open !== false) (options.openBrowser || openBrowser)(url); },
+        });
+        const account = store.add({ id, name, platform, credentials: {
+            refreshToken: token.refreshToken, accessToken: token.accessToken, expiresAt: String(token.expiresAt),
+            clientId: client.id, ...(client.secret && { clientSecret: client.secret }), connectionId: randomUUID(), ...(playlists && { playlists: 'yes' }),
+        } });
+        return { account, refreshable: true, playlists };
+    }
 
     const keys = generateKeyPairSync('x25519');
     const ownKey = Buffer.from(keys.publicKey.export({ format: 'jwk' }).x!, 'base64url');
@@ -99,7 +116,7 @@ export async function connectAccount(store: AccountStore, options: ConnectOption
             if (req.method !== 'GET' || url.pathname !== '/callback' || settled) { res.writeHead(404).end(); return; }
             const reply = (status: number, title: string, message: string, ok: boolean): void => {
                 res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', Connection: 'close' });
-                res.end(page(title, message, ok));
+                res.end(signInPage(title, message, ok));
             };
             try {
                 const error = url.searchParams.get('error');

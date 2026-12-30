@@ -110,5 +110,14 @@
   "appPassword": "App Password",
   "usernameHandle": "Username / Handle",
   "instanceUrl": "Instance URL",
-  "savedApisIntro": "Save the keys this platform uses now under a name, then switch between accounts with Load."
+  "savedApisIntro": "Save the keys this platform uses now under a name, then switch between accounts with Load.",
+  "youtubeDesc": "Upload videos to your channel",
+  "connectWithYoutube": "🔗 Connect with Google",
+  "youtubeOwnClient": "Use your own Google client",
+  "youtubeOwnClientHelp": "Create a free \"Desktop app\" client in Google Cloud, download its JSON file, and choose it here.",
+  "youtubeChooseFile": "Choose client file",
+  "youtubeGuide": "Step-by-step guide",
+  "youtubeTerms": "By connecting, you agree to",
+  "youtubeTermsLink": "YouTube's Terms of Service",
+  "youtubePrivacyLink": "DotShare's privacy policy"
 }

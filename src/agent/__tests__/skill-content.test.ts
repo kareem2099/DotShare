@@ -9,7 +9,7 @@ import { AGENT_TOOL_NAMES } from '../tool-names';
 // honest: when the code changes a limit, the skill must change with it.
 const skill = path.resolve(__dirname, '../../../skills/dotshare');
 const read = (file: string): string => fs.readFileSync(path.join(skill, file), 'utf8');
-const NAMES: Record<string, Platform> = { X: 'x', Bluesky: 'bluesky', Mastodon: 'mastodon', LinkedIn: 'linkedin', Telegram: 'telegram', Discord: 'discord', 'Dev.to': 'devto' };
+const NAMES: Record<string, Platform> = { X: 'x', Bluesky: 'bluesky', Mastodon: 'mastodon', LinkedIn: 'linkedin', Telegram: 'telegram', Discord: 'discord', 'Dev.to': 'devto', YouTube: 'youtube' };
 const MB = 1024 * 1024;
 
 /** Rows of the first Markdown table after a heading, as cell arrays. */
@@ -30,6 +30,8 @@ function size(cell: string): number | undefined {
     if (cell === 'no') return undefined;
     const mb = /^(\d+) MB$/.exec(cell);
     if (mb) return Number(mb[1]) * MB;
+    const gb = /^(\d+) GB$/.exec(cell);
+    if (gb) return Number(gb[1]) * 1024 * 1024 * 1024;
     const bytes = /^([\d,]+) bytes$/.exec(cell);
     if (bytes) return Number(bytes[1].replace(/,/g, ''));
     throw new Error(`Unreadable size: ${cell}`);
@@ -50,12 +52,12 @@ it('states each platform\'s text limit, threads and media count as the code does
 
 it('states media sizes and formats as the code does', () => {
     const rows = table(read('references/platforms.md'), 'Media sizes');
-    expect(rows.map(row => NAMES[row[0]])).toEqual(['x', 'bluesky', 'mastodon', 'linkedin', 'telegram', 'discord']);
+    expect(rows.map(row => NAMES[row[0]])).toEqual(['x', 'bluesky', 'mastodon', 'linkedin', 'telegram', 'discord', 'youtube']);
     for (const [name, image, webp, gif, video, webm] of rows) {
         const platform = NAMES[name];
         expect({ name, image: size(image), webp: webp === 'yes', gif: size(gif), video: size(video), webm: webm === 'yes' }).toEqual({
-            name, image: imageLimit(platform), webp: ['bluesky', 'mastodon', 'discord'].includes(platform),
-            gif: GIF_LIMITS[platform], video: VIDEO_LIMITS[platform], webm: ['mastodon', 'discord'].includes(platform),
+            name, image: platform === 'youtube' ? undefined : imageLimit(platform), webp: ['bluesky', 'mastodon', 'discord'].includes(platform),
+            gif: GIF_LIMITS[platform], video: VIDEO_LIMITS[platform], webm: ['mastodon', 'discord', 'youtube'].includes(platform),
         });
     }
 });

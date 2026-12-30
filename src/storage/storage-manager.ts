@@ -69,7 +69,7 @@ export class StorageManager {
         this._context.globalState.update('lastPost', postData);
     }
 
-    public recordShare(postId: string, platform: 'linkedin' | 'telegram' | 'x' | 'discord' | 'bluesky' | 'mastodon' | 'devto', success: boolean, errorMessage?: string, postIdOnPlatform?: string): void {
+    public recordShare(postId: string, platform: 'linkedin' | 'telegram' | 'x' | 'discord' | 'bluesky' | 'mastodon' | 'devto' | 'youtube', success: boolean, errorMessage?: string, postIdOnPlatform?: string): void {
         const history = this._context.globalState.get('postHistory', [] as HistoricalPost[]);
         const postIndex = history.findIndex(post => post.id === postId);
 
@@ -231,6 +231,7 @@ export class StorageManager {
         let blueskyShares = 0;
         let mastodonShares = 0;
         let devtoShares = 0;
+        let youtubeShares = 0;
 
 
         for (const post of history) {
@@ -245,6 +246,7 @@ export class StorageManager {
                     case 'bluesky': blueskyShares++; break;
                     case 'mastodon': mastodonShares++; break;
                     case 'devto': devtoShares++; break;
+                    case 'youtube': youtubeShares++; break;
 
                 }
 
@@ -272,6 +274,7 @@ export class StorageManager {
             blueskyShares,
             mastodonShares,
             devtoShares,
+            youtubeShares,
 
             successRate
         };

@@ -5,7 +5,7 @@ import { PLATFORM_CONFIGS } from './platform-config';
 export type MediaKind = 'image' | 'gif' | 'video';
 const MB = 1024 * 1024;
 /** Largest video each platform takes from DotShare. Bluesky's is for a single upload request; its app sends larger files in parts. */
-export const VIDEO_LIMITS: Partial<Record<string, number>> = { x: 512 * MB, linkedin: 200 * MB, mastodon: 99 * MB, bluesky: 95 * MB, telegram: 50 * MB, discord: 10 * MB };
+export const VIDEO_LIMITS: Partial<Record<string, number>> = { x: 512 * MB, linkedin: 200 * MB, mastodon: 99 * MB, bluesky: 95 * MB, telegram: 50 * MB, discord: 10 * MB, youtube: 2048 * MB };
 export const GIF_LIMITS: Partial<Record<string, number>> = { x: 15 * MB, mastodon: 16 * MB, telegram: 50 * MB, discord: 10 * MB };
 /** Largest image: X and Bluesky set their own limit; DotShare uses 8 MB elsewhere. */
 export const imageLimit = (platform: string): number => platform === 'bluesky' ? 2_000_000 : platform === 'x' ? 5 * MB : 8 * MB;
@@ -37,6 +37,7 @@ export function assertFile(platform: string, file: string, kind: MediaKind): voi
     const label = PLATFORM_CONFIGS[platform]?.name || platform;
     const size = fs.statSync(file).size;
     const extension = path.extname(file).toLowerCase();
+    if (platform === 'youtube' && kind !== 'video') throw new Error('YouTube takes a video, not images or GIFs. Use MP4, MOV or WebM.');
     if (kind === 'image') {
         if (extension === '.webp' && !WEBP_PLATFORMS.includes(platform)) throw new Error(`${label} doesn't accept WebP. Use PNG or JPEG.`);
         const maximum = imageLimit(platform);
@@ -45,7 +46,7 @@ export function assertFile(platform: string, file: string, kind: MediaKind): voi
     }
     const maximum = (kind === 'gif' ? GIF_LIMITS : VIDEO_LIMITS)[platform];
     if (!maximum) throw new Error(`${label} posts from DotShare don't support ${kind === 'gif' ? 'GIFs' : 'videos'} yet.`);
-    if (extension === '.webm' && !['mastodon', 'discord'].includes(platform)) throw new Error(`${label} doesn't accept WebM. Use MP4 or MOV.`);
+    if (extension === '.webm' && !['mastodon', 'discord', 'youtube'].includes(platform)) throw new Error(`${label} doesn't accept WebM. Use MP4 or MOV.`);
     if (size > maximum) throw new Error(`${kind === 'gif' ? 'GIF' : 'Video'} must be at most ${Math.floor(maximum / MB)} MB on ${label}.`);
 }
 
@@ -74,6 +75,31 @@ const MAX_MOOV_BYTES = 32 * MB;
 
 /** Display width and height of an MP4 or MOV, from its track header; undefined when they can't be read. */
 export function videoDimensions(file: string): { width: number; height: number } | undefined {
+    const moov = readMoov(file);
+    return moov && trackSize(moov);
+}
+
+/** Size and length of an MP4 or MOV. `seconds` is missing when the file doesn't state its length. */
+export function videoInfo(file: string): { width: number; height: number; seconds?: number } | undefined {
+    const moov = readMoov(file);
+    const size = moov && trackSize(moov);
+    return size && { ...size, seconds: movieSeconds(boxes(moov, 'mvhd')[0]) };
+}
+
+const trackSize = (moov: Buffer): { width: number; height: number } | undefined => boxes(moov, 'trak').map(trak => trackDimensions(boxes(trak, 'tkhd')[0])).find(Boolean);
+
+function movieSeconds(mvhd?: Buffer): number | undefined {
+    // Version 1 headers hold 64-bit times.
+    const long = mvhd?.[0] === 1;
+    if (!mvhd || mvhd.length < (long ? 32 : 20)) return undefined;
+    const scale = mvhd.readUInt32BE(long ? 20 : 12);
+    const duration = long ? Number(mvhd.readBigUInt64BE(24)) : mvhd.readUInt32BE(16);
+    // All ones means unknown; recordings saved in fragments say 0.
+    return scale && duration && duration < (long ? Number.MAX_SAFE_INTEGER : 0xffffffff) ? duration / scale : undefined;
+}
+
+/** The `moov` box, which describes the video; it can be before or after the picture data. */
+function readMoov(file: string): Buffer | undefined {
     const fd = fs.openSync(file, 'r');
     try {
         const total = fs.fstatSync(fd).size;
@@ -89,7 +115,7 @@ export function videoDimensions(file: string): { width: number; height: number }
                 if (size > MAX_MOOV_BYTES) return undefined;
                 const moov = Buffer.alloc(size - start);
                 fs.readSync(fd, moov, 0, moov.length, offset + start);
-                return boxes(moov, 'trak').map(trak => trackDimensions(boxes(trak, 'tkhd')[0])).find(Boolean);
+                return moov;
             }
             offset += size;
         }

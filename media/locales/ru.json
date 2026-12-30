@@ -110,5 +110,14 @@
   "appPassword": "Пароль Приложения",
   "usernameHandle": "Имя пользователя / Хэндл",
   "instanceUrl": "URL-адрес сервера",
-  "savedApisIntro": "Сохраните текущие ключи этой платформы под именем, затем переключайтесь между аккаунтами кнопкой Load."
+  "savedApisIntro": "Сохраните текущие ключи этой платформы под именем, затем переключайтесь между аккаунтами кнопкой Load.",
+  "youtubeDesc": "Загружайте видео на свой канал",
+  "connectWithYoutube": "🔗 Подключить через Google",
+  "youtubeOwnClient": "Использовать свой клиент Google",
+  "youtubeOwnClientHelp": "Создайте бесплатный клиент типа \"Desktop app\" в Google Cloud, скачайте его файл JSON и выберите здесь.",
+  "youtubeChooseFile": "Выбрать файл клиента",
+  "youtubeGuide": "Пошаговое руководство",
+  "youtubeTerms": "Подключаясь, вы принимаете",
+  "youtubeTermsLink": "Условия использования YouTube",
+  "youtubePrivacyLink": "Политику конфиденциальности DotShare"
 }

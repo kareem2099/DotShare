@@ -6,8 +6,8 @@ DotShare schedules through the user's DotSuite account (dotsuite.dev).
 | | Post now (local) | Schedule (DotSuite) |
 |---|---|---|
 | Machine must be on | yes | no |
-| Threads, LinkedIn first comment, video | yes | no |
-| Platforms | all seven | X, LinkedIn, Bluesky, Mastodon, Telegram |
+| Threads, LinkedIn first comment, video, X's AI label | yes | no |
+| Platforms | all eight | X, LinkedIn, Bluesky, Mastodon, Telegram |
 | Accounts | local account IDs | the platforms connected in the DotSuite dashboard |
 | Limits | the platform's | plus the user's DotSuite plan |
 

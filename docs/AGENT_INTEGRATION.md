@@ -15,7 +15,7 @@ Install the CLI and MCP server from npm. For an existing library, follow the [up
 ```sh
 npm install -g dotshare-cli
 dotshare-agent setup                     # Codex; or --client claude / cursor / antigravity
-dotshare-agent accounts connect work-x --platform x          # LinkedIn and X: browser sign-in
+dotshare-agent accounts connect work-x --platform x          # LinkedIn, X and YouTube: browser sign-in
 dotshare-agent accounts add personal-mastodon --platform mastodon --name "Personal Mastodon"
 dotshare-agent doctor --account personal-mastodon
 ```
@@ -76,7 +76,7 @@ local account stores only `{"via": "dotsuite"}`, and posts go through
 To post with your own X developer app instead (X bills you directly, DotSuite isn't
 involved), add its access token with `dotshare-agent accounts add <id> --platform x`.
 
-### Browser sign-in for LinkedIn and X
+### Browser sign-in for LinkedIn, X and YouTube
 
 `dotshare-agent accounts connect <id> --platform linkedin|x [--name ...] [--no-open]`
 opens dotsuite.dev in your browser, where you approve DotShare on LinkedIn or X.
@@ -93,6 +93,12 @@ first. Refreshing doesn't invalidate saved previews, because a connected account
 identified by its sign-in, not its current token. LinkedIn sign-ins last 60 days;
 `doctor --check-accounts` warns a week before they expire. Tokens pasted with
 `accounts add` are used as they are and never refreshed.
+
+`accounts connect <id> --platform youtube` signs in with Google directly, without
+dotsuite.dev, and asks only for permission to upload videos. `--playlists` also asks for
+the wider permission that playlists need. Access tokens refresh
+from the keyring. Add `--google-client client.json` to use your own Google Cloud
+project; connecting again keeps the same project and permissions. See [YouTube](YOUTUBE.md).
 
 After packaging/installing the CLI, the same commands are available through
 `dotshare`, `dotshare-agent`, and the dedicated `dotshare-mcp` server entrypoint.
@@ -142,6 +148,7 @@ it changes for you.
 | Bluesky | `identifier`, `password` (use an app password) |
 | Mastodon | `instance`, `accessToken` (status/media publishing scopes) |
 | Dev.to | `apiKey` |
+| YouTube | None: use `accounts connect` |
 
 For automated local setup, `accounts add --input -` reads account JSON from stdin:
 `{"id":"personal","name":"Personal","platform":"mastodon","credentials":{"instance":"https://your.instance","accessToken":"..."}}`.
@@ -296,13 +303,13 @@ Example requests after connecting:
 
 > Turn this release announcement into a thread on my Bluesky account and publish it.
 
-The server exposes `list_accounts`, `preview_post`, `publish_post`, `get_operation`,
+The server exposes `list_accounts`, `list_youtube_playlists`, `preview_post`, `publish_post`, `get_operation`,
 `list_history`, `list_cloud_connections`, `schedule_post`, `list_scheduled_posts`, and
 `cancel_scheduled_post`, plus `create_draft`, `get_draft`, `list_drafts`,
 `update_draft`, `preview_draft`, `publish_draft` and `schedule_draft`, plus `list_templates`,
 `get_template`, `save_template`, `delete_template`, `render_template`,
 `create_draft_from_template`, `get_draft_variants`, `set_draft_variant` and `get_post_stats`
-(25 tools total).
+(26 tools total).
 `dotshare://guide` describes the workflow, and the
 `release-announcement` prompt helps prepare drafts from release notes.
 
@@ -573,6 +580,7 @@ is published to. Character counts for combined emoji on X/Bluesky are conservati
 | Video (MP4/MOV) | X 512 MB, LinkedIn 200 MB, Mastodon 99 MB (WebM too), Bluesky 95 MB, Telegram 50 MB, Discord 10 MB (WebM too) |
 | GIF | X 15 MB, Mastodon 16 MB, Telegram 50 MB, Discord 10 MB; not LinkedIn or Bluesky |
 | Mixing | On X, Bluesky and Mastodon a video or GIF must be the post's only media; on Telegram a GIF can't join an album |
+| YouTube | One MP4, MOV or WebM video up to 2 GB; no images |
 | Telegram | Caption limited to 1,024 characters; 2–10 files are sent as one album |
 | Dev.to | Public HTTPS image URLs; local files are rejected |
 
@@ -587,9 +595,33 @@ resolves; other handles stay plain text.
 reads current engagement for a published operation: likes, reposts, replies and
 quotes, plus impressions on X and views, reactions and comments on Dev.to, per
 account and thread part. It is read-only. Bluesky uses the public AppView;
-Mastodon, X, LinkedIn and Dev.to use the account's saved credentials. Telegram and
-Discord offer no metrics. LinkedIn returns them only to apps with read access, and
+Mastodon, X, LinkedIn and Dev.to use the account's saved credentials. Telegram,
+Discord and YouTube uploads offer no metrics. LinkedIn returns them only to apps with read access, and
 X depends on the API plan; when a platform refuses, the result says why.
+
+YouTube requires `video: {"title":"Demo","tags":["vscode"],"privacy":"private","madeForKids":false}`
+and exactly one video in `media`; `text` is the description. `privacy` is `private`
+unless set; a public video is visible to everyone once processed ([YouTube](YOUTUBE.md)). Uploads resume after a dropped connection.
+The preview warnings say whether the file will be a Short or a regular video. `video.thumbnail` is a local JPEG or PNG inside the media roots, sealed with the preview
+like the video. `video.playlistId` adds the video to a playlist (`list_youtube_playlists`,
+CLI: `accounts playlists <id>`), and `video.newPlaylist` creates one. If either fails after
+the upload, the video is still published and its receipt lists `warnings`.
+
+## AI disclosure
+
+`aiDisclosure` states what AI did in a post: `assisted` (helped write it), `media`
+(AI-generated images, video or voice) or `generated` (AI made it). Set it for the whole
+post, or per account in `overrides`, where `none` leaves it out.
+
+| Platform | What readers see |
+| --- | --- |
+| X | X's own label for `media` and `generated` on posts with media; a line otherwise |
+| YouTube | YouTube's altered-content label for `media` and `generated`; a line for `assisted` |
+| Dev.to | Dev.to's own AI level: `some_ai`, or `fully_autonomous` for `generated` |
+| LinkedIn, Bluesky, Mastodon, Telegram, Discord | A line at the end, because their APIs have no AI label |
+
+The line counts toward the character limit, and preview shows it. Nothing is added when
+the field is left out. Posts that need X's own label can't be scheduled yet.
 
 Dev.to requires `article: {"title":"Release notes","tags":["opensource"],"published":true}`.
 Optional article fields include `canonicalUrl`, `coverImage`, `description`, and
@@ -663,13 +695,13 @@ schedules a previewed draft through DotSuite with the same revision/preview chec
 variant. Local images and GIFs are uploaded to DotSuite first (5 MB each), so a
 failed upload schedules nothing. Each platform's scheduled post ID is kept as its
 receipt, and the draft becomes `Scheduled`. Cloud posts are single posts: thread
-parts, LinkedIn first comments, videos, Discord and Dev.to are refused with a clear
+parts, LinkedIn first comments, videos, X's own AI label, Discord, Dev.to and YouTube are refused with a clear
 reason. Every account on a platform must share one text, because DotSuite has one
 connection per platform. Retrying needs the same `requestId` and time.
 
 Scheduling requires a timezone and at least one minute of lead time. `schedule_post`
 supports one post with public HTTPS image URLs, without local file uploads, threads or
-account overrides. Discord and Dev.to can't be scheduled. `DOTSUITE_API_URL` optionally
+account overrides. Discord, Dev.to and YouTube can't be scheduled. `DOTSUITE_API_URL` optionally
 selects a compatible HTTPS backend. It cannot contain credentials/query parameters.
 
 ## Build and validate

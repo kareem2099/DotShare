@@ -18,6 +18,8 @@ import { SchedulerClient } from '../services/SchedulerClient';
 import { openDotSuiteLogin, openSignIn } from '../utils/editor-link';
 import axios from 'axios';
 import { openArticlePreviewLink } from '../services/PreviewLinkService';
+import { youTubeFormat } from '../platforms/youtube';
+import { connectYouTube, disconnectYouTube, youTubePlaylists } from '../services/YouTubeAccount';
 
 interface Message {
     command: string;
@@ -59,7 +61,7 @@ export class MessageHandler {
             cmd === 'readMarkdownFile' || cmd === 'resetBlogMarkdown' || cmd === 'loadScheduledPosts' ||
             cmd === 'cancelScheduledPost' || cmd === 'loadOAuthConnections' || cmd === 'openSupportLink' ||
             cmd === 'extractReleaseContext' || cmd === 'generateReleasePost' || cmd === 'applyModelSelection' ||
-            cmd === 'fetchAiModels' || cmd === 'loadUserCtaLinks' || cmd === 'saveUserCtaLinks' ||
+            cmd === 'fetchAiModels' || cmd === 'loadImageModels' || cmd === 'generateThumbnail' || cmd === 'loadUserCtaLinks' || cmd === 'saveUserCtaLinks' ||
             (cmd.includes('Draft') && !cmd.includes('Gist'))) {
             // Posting and content operations including Drafts
             await this.postHandler.handleMessage(message);
@@ -104,6 +106,18 @@ export class MessageHandler {
                         await this.handleGitHubGistAuth();
                         return;
                     }
+                    // Signs in with Google directly, without dotsuite.dev.
+                    if (platform === 'youtube') {
+                        const wanted = message.playlists === true;
+                        const connected = await connectYouTube(this.context, { ownClient: message.ownClient === true, playlists: wanted });
+                        if (connected) {
+                            await this.configHandler.handleMessage({ command: 'loadConfiguration' });
+                            if (wanted && !connected.playlists) this.sendError('YouTube is connected, but the playlist permission was left unticked. Try again and tick it.');
+                            else this.sendSuccess(wanted ? 'Playlists are on.' : 'YouTube connected. Videos upload to the channel you chose.');
+                            if (wanted) await this.sendYouTubePlaylists();
+                        }
+                        return;
+                    }
 
                     const validPlatforms = ['linkedin', 'x'];
                     if (!platform || !validPlatforms.includes(platform)) {
@@ -131,6 +145,17 @@ export class MessageHandler {
                 case 'triggerCodeSnap':
                     vscode.commands.executeCommand('dotshare.codeSnap');
                     break;
+
+                case 'loadYouTubePlaylists':
+                    await this.sendYouTubePlaylists();
+                    break;
+
+                case 'inspectVideo': {
+                    const file = String(message.mediaPath || '');
+                    const missing = !fs.existsSync(file);
+                    this.view.webview.postMessage({ command: 'videoInspected', mediaPath: file, missing, ...(!missing && youTubeFormat(file)) });
+                    break;
+                }
 
                 case 'selectVideo':
                     await this.handleSelectVideo(message);
@@ -164,6 +189,12 @@ export class MessageHandler {
                         const { ConfigHandler } = await import('./ConfigHandler');
                         const cfgHandler = new ConfigHandler(this.view, this.context);
                         await cfgHandler.handleMessage({ command: 'loadConfiguration' });
+                        return;
+                    }
+                    if (platform === 'youtube') {
+                        const revoked = await disconnectYouTube(this.context);
+                        await this.configHandler.handleMessage({ command: 'loadConfiguration' });
+                        this.sendSuccess(revoked ? 'YouTube disconnected' : 'YouTube disconnected here. Google couldn\'t be told; you can also remove DotShare at myaccount.google.com/connections.');
                         return;
                     }
 
@@ -346,6 +377,16 @@ export class MessageHandler {
     }
 
     /** Picks a video by path: it can be hundreds of MB, and DotSuite's media storage takes images only. */
+    /** Fills the composer's playlist list. A failure leaves the rest of the composer usable. */
+    private async sendYouTubePlaylists(): Promise<void> {
+        try {
+            const playlists = await youTubePlaylists(this.context);
+            this.view.webview.postMessage({ command: 'youtubePlaylists', allowed: playlists !== undefined, playlists: playlists || [] });
+        } catch (error: unknown) {
+            this.view.webview.postMessage({ command: 'youtubePlaylists', allowed: true, playlists: [], error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+
     private async handleSelectVideo(message: Message): Promise<void> {
         const [uri] = await vscode.window.showOpenDialog({
             canSelectMany: false,

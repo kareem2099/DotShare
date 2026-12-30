@@ -258,7 +258,7 @@ export class AgentCloud {
     }
 
     /** Publishes through DotSuite, which charges the plan's X budget. Idempotent by requestId. */
-    async xPublish(requestId: string, posts: { text: string; media_urls: string[] }[]): Promise<XPublishResponse> {
+    async xPublish(requestId: string, posts: { text: string; media_urls: string[]; made_with_ai?: true }[]): Promise<XPublishResponse> {
         try {
             const response = await this.http.post('/v1/x/posts', { request_id: requestId, posts }, { ...this.auth(), timeout: 600000 });
             return response.data as XPublishResponse;

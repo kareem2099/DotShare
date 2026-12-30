@@ -16,10 +16,48 @@ A test keeps these tables in sync with DotShare's code.
 | Telegram | 4096 | no | 10 | 1024 as a caption with media; 2–10 files go as one album. No Markdown. |
 | Discord | 2000 | no | 10 | Renders Markdown. |
 | Dev.to | 100000 | no | 50 | Markdown article; images must be public HTTPS URLs. Needs `article` metadata. |
+| YouTube | 5000 | no | 1 | One video; the text is its description, without `<` or `>`. Needs `video` details. |
 
 Dev.to `article`: `title` ≤128, `tags` ≤4 (lowercase letters and digits),
 `description` ≤500, `series` ≤100, optional `canonicalUrl` and `coverImage`
 (HTTPS), `published` (false saves a Dev.to draft).
+
+YouTube `video`: `title` ≤100 without `<` or `>`, `tags` ≤500 characters in total,
+`privacy` (`private` by default, `unlisted` or `public`), `madeForKids` (YouTube
+requires an answer: ask the user), `notifySubscribers`. A public video is
+visible to everyone as soon as YouTube has processed it: use `public` only when the user
+said so, and name the privacy when you ask for approval. Pass on any receipt `warnings`. DotShare can't edit a video or read its stats.
+
+- Short or regular video: YouTube decides, there is no setting. Vertical or square up to 3
+  minutes is a Short; anything else is a regular video. The preview's warnings say which one
+  this file will be. Tell the user, especially when it isn't what they asked for: then they
+  need to export the video in the other shape or cut it.
+- `thumbnail`: a local JPEG or PNG in the media folders, 16:9 and at least 1280×720 (9:16,
+  1080×1920, for a Short).
+  DotShare has no tool that makes images: use the user's file, or make one with your own
+  image tool if you have one and they ask. Show it before they approve. A few large words
+  at most; it must read at phone size. YouTube takes custom thumbnails only from channels
+  with a verified phone number. An AI-made thumbnail alone doesn't need YouTube's AI label.
+- `playlistId` (from `list_youtube_playlists`) or `newPlaylist` (a title, only when the
+  user asks for a new one), not both. If playlists aren't allowed yet, the error has the
+  command for the user to run.
+- Both happen after the upload. If the receipt has `warnings`, the video is published but
+  that part isn't done: say so, point to YouTube Studio, and never upload it again.
+
+## AI disclosure
+
+| Platform | `assisted` | `media` | `generated` |
+|---|---|---|---|
+| X | line | X's label | X's label with media, otherwise line |
+| YouTube | line | YouTube's label | YouTube's label |
+| Dev.to | Dev.to's label (some AI) | Dev.to's label (some AI) | Dev.to's label (fully AI) |
+| Others | line | line | line |
+
+The line goes at the end of the last part and counts toward the limit: "Written with AI
+assistance.", "Includes AI-generated media." or "Made with AI." `media` on a post
+without media adds nothing. X's and YouTube's labels are about realistic AI-made or
+AI-edited media, not text. The preview's `aiDisclosure.as` says which one each account
+gets (`label` or `text`). A post that needs X's label can't be scheduled yet.
 
 ## Media sizes
 
@@ -34,6 +72,7 @@ content, not their extension. Sizes in MB are MiB (1 MB = 1,048,576 bytes).
 | LinkedIn | 8 MB | no | no | 200 MB | no |
 | Telegram | 8 MB | no | 50 MB | 50 MB | no |
 | Discord | 8 MB | yes | 10 MB | 10 MB | yes |
+| YouTube | no | no | no | 2 GB | yes |
 
 On X, Bluesky and Mastodon a video or GIF must be the post's only media; on
 Telegram a GIF can't join an album. Images and GIFs on X through DotSuite are at most

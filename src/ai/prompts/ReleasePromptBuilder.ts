@@ -323,6 +323,15 @@ Format for Discord Announcements channel:
 - Include a 🔗 **Links** section only when CTA links were explicitly provided.
 `;
 
+            case 'youtube':
+                return `
+Format for a YouTube video description:
+- Plain text only, no Markdown, and never use the characters < or >.
+- Put what the video shows in the first two lines; the rest is hidden until opened.
+- Then a short list of what is covered, and links only when CTA links were explicitly provided.
+- Max 1500 characters.
+`;
+
             case 'telegram':
                 return `
 Format for Telegram Channel / Group:

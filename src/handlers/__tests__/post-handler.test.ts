@@ -1,13 +1,17 @@
-import type * as vscode from 'vscode';
+import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import axios from 'axios';
 import { shareToDiscord } from '../../platforms/discord';
+import { shareToX } from '../../platforms/x';
+import { uploadToYouTube } from '../../platforms/youtube';
 import { SchedulerClient } from '../../services/SchedulerClient';
 import { PostHandler } from '../PostHandler';
 
 jest.mock('axios');
+jest.mock('../../platforms/x', () => ({ shareToX: jest.fn() }));
+jest.mock('../../platforms/youtube', () => ({ ...jest.requireActual('../../platforms/youtube'), uploadToYouTube: jest.fn() }));
 jest.mock('../../platforms/discord', () => ({ shareToDiscord: jest.fn() }));
 jest.mock('../../services/SchedulerClient', () => ({ SchedulerClient: { schedulePost: jest.fn(), getPendingPosts: jest.fn(), uploadMediaBase64: jest.fn() } }));
 jest.mock('../../services/DotShareAuth', () => ({ DotShareAuth: { getToken: jest.fn().mockResolvedValue('session') } }));
@@ -171,5 +175,72 @@ describe('scheduling', () => {
     it.each(['scheduleBlog', 'scheduleThread'])('%s is an error, never a success message', async command => {
         await handler.handleMessage({ command });
         expect(statuses()).toEqual([expect.objectContaining({ type: 'error', status: expect.stringContaining('nothing was scheduled') })]);
+    });
+});
+
+describe('AI disclosure', () => {
+    it('adds a line where the platform has no label, and nothing when the user did not say', async () => {
+        secrets.set('discordWebhook', 'https://discord.com/api/webhooks/1/abc');
+        for (const aiDisclosure of ['assisted', undefined, 'nonsense']) await handler.handleMessage({ command: 'share', platforms: ['discord'], post: 'Hi', aiDisclosure });
+        expect(jest.mocked(shareToDiscord).mock.calls.map(([, post]) => post.text)).toEqual(['Hi\n\nWritten with AI assistance.', 'Hi', 'Hi']);
+    });
+
+    it("turns on X's own label for a post and a thread with media", async () => {
+        secrets.set('xAccessToken', 'token'); secrets.set('xAccessSecret', 'secret');
+        await handler.handleMessage({ command: 'share', platforms: ['x'], post: 'Hi', mediaFilePaths: [image], aiDisclosure: 'media' });
+        await handler.handleMessage({ command: 'shareThread', platform: 'x', posts: [{ text: 'One', mediaFilePaths: [image] }, { text: 'Two' }], aiDisclosure: 'generated' });
+        expect(jest.mocked(shareToX).mock.calls.map(([, , post]) => [post.aiMedia, post.text, post.posts?.map(part => part.text)])).toEqual([[true, 'Hi', undefined], [true, '', ['One', 'Two']]]);
+    });
+
+    it("schedules the line, but refuses a post that needs X's label before uploading anything", async () => {
+        jest.mocked(SchedulerClient.schedulePost).mockResolvedValue({ success: true });
+        const schedule = (platform: string, mediaFilePaths: string[] = []) => handler.handleMessage({ command: 'schedulePost', platforms: [platform], postText: 'Hi', scheduledTime: '2027-01-05T10:00', mediaFilePaths, aiDisclosure: 'generated' });
+        await schedule('mastodon');
+        expect(jest.mocked(SchedulerClient.schedulePost).mock.calls[0][1]).toEqual({ text: 'Hi\n\nMade with AI.', media: [] });
+        await schedule('x', [image]);
+        expect(SchedulerClient.uploadMediaBase64).not.toHaveBeenCalled();
+        expect(SchedulerClient.schedulePost).toHaveBeenCalledTimes(1);
+        expect(statuses().pop()).toMatchObject({ type: 'error', status: expect.stringContaining("AI label yet, so nothing was scheduled") });
+    });
+});
+
+describe('YouTube', () => {
+    const connected = { accessToken: 'a', refreshToken: 'r', expiresAt: 4_000_000_000, client: { id: '1-a.apps.googleusercontent.com' } };
+    const upload = (youtube: Record<string, unknown>, extra: Record<string, unknown> = {}) => handler.handleMessage({ command: 'share', platforms: ['youtube'], post: '', mediaFilePaths: [video], youtube, ...extra });
+
+    it('uploads with the chosen details, even without a description', async () => {
+        secrets.set('youtubeAccount', JSON.stringify(connected));
+        jest.mocked(uploadToYouTube).mockResolvedValue({ id: 'v', url: 'https://www.youtube.com/watch?v=v', privacy: 'private', warnings: [] });
+        await upload({ title: 'Demo', privacy: 'public', madeForKids: false }, { aiDisclosure: 'media' });
+        const [token, details] = jest.mocked(uploadToYouTube).mock.calls[0];
+        expect(await token()).toBe('a');
+        expect(details).toMatchObject({ file: video, title: 'Demo', description: '', privacy: 'public', madeForKids: false, syntheticMedia: true });
+        expect(statuses()[0]).toMatchObject({ type: 'success', status: expect.stringContaining('Uploaded to YouTube as private') });
+        expect(recordShare).toHaveBeenCalledWith('post-1', 'youtube', true);
+    });
+
+    it('sends the thumbnail and playlist, says what failed after the upload, and cleans up its copy', async () => {
+        secrets.set('youtubeAccount', JSON.stringify(connected));
+        const warn = jest.spyOn(vscode.window, 'showWarningMessage');
+        jest.mocked(uploadToYouTube).mockResolvedValue({ id: 'v', url: 'https://www.youtube.com/watch?v=v', privacy: 'private', warnings: ['The thumbnail wasn\'t set: x'] });
+        await upload({ title: 'Demo', madeForKids: false, thumbnail: image, newPlaylist: ' Demos ' });
+        expect(jest.mocked(uploadToYouTube).mock.calls[0][1]).toMatchObject({ thumbnail: image, newPlaylist: 'Demos' });
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('The thumbnail wasn\'t set'));
+        expect(recordShare).toHaveBeenCalledWith('post-1', 'youtube', true);
+        expect(discard).toHaveBeenCalledWith([video, image]);
+    });
+
+    it.each([
+        ['no title', { madeForKids: false }, 'title'],
+        ['no kids answer', { title: 'Demo' }, 'made for kids'],
+        ['angle brackets', { title: 'a <b>', madeForKids: false }, "can't contain < or >"],
+        ['a missing thumbnail', { title: 'Demo', madeForKids: false, thumbnail: '/gone/cover.png' }, 'thumbnail file is gone'],
+        ['a video as thumbnail', { title: 'Demo', madeForKids: false, thumbnail: video }, 'JPEG or PNG'],
+        ['a bad playlist title', { title: 'Demo', madeForKids: false, newPlaylist: 'a <b>' }, 'Playlist titles'],
+        ['no sign-in', { title: 'Demo', madeForKids: false }, 'not connected'],
+    ])('refuses %s before uploading', async (_name, youtube, reason) => {
+        await upload(youtube);
+        expect(uploadToYouTube).not.toHaveBeenCalled();
+        expect(statuses()).toEqual([expect.objectContaining({ type: 'error', status: expect.stringContaining(reason) })]);
     });
 });

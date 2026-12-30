@@ -88,6 +88,80 @@
 
           <main class="platform-content">
 
+            <!-- ═══ YOUTUBE FIELDS (the post's text is the description) ═══ -->
+            <div class="card" id="youtube-fields" hidden>
+              <div class="card-title">🎬 Video details</div>
+              <div class="youtube-format" id="youtube-format" data-kind="none">
+                <div class="youtube-shape" id="youtube-shape" aria-hidden="true"></div>
+                <div class="youtube-format-text" role="status">
+                  <strong id="youtube-format-title">Short or video?</strong>
+                  <span id="youtube-format-details"></span>
+                  <p class="youtube-note" id="youtube-format-note">YouTube decides from the file: vertical or square, up to 3 minutes, becomes a Short. Anything else is a regular video.</p>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" id="youtube-choose-video">🎬 Choose video</button>
+              </div>
+              <div class="input-group"><label for="youtube-title">Title</label>
+                <input type="text" id="youtube-title" maxlength="100" placeholder="Video title" dir="auto" /></div>
+              <div class="input-group"><label for="youtube-tags">Tags (comma separated, optional)</label>
+                <input type="text" id="youtube-tags" placeholder="vscode, open source" dir="auto" /></div>
+              <div class="input-group"><label for="youtube-privacy">Who can watch</label>
+                <select id="youtube-privacy">
+                  <option value="private">Private: only you</option>
+                  <option value="unlisted">Unlisted: anyone with the link</option>
+                  <option value="public">Public</option>
+                </select></div>
+              <div class="input-group"><label for="youtube-kids">Is it made for kids?</label>
+                <select id="youtube-kids">
+                  <option value="">Choose…</option>
+                  <option value="no">No, it's not made for kids</option>
+                  <option value="yes">Yes, it's made for kids</option>
+                </select></div>
+              <div class="input-group"><label id="youtube-thumbnail-label">Thumbnail (optional)</label>
+                <p class="youtube-note" id="youtube-thumbnail-hint" role="status" style="margin:0 0 6px;"></p>
+                <div class="youtube-thumbnail" id="youtube-thumbnail-preview" style="display:none;">
+                  <img id="youtube-thumbnail-image" alt="Thumbnail preview" style="display:none;" />
+                  <span id="youtube-thumbnail-name" dir="auto"></span>
+                </div>
+                <div class="youtube-row" role="group" aria-labelledby="youtube-thumbnail-label">
+                  <button type="button" class="btn btn-ghost btn-sm" id="youtube-thumbnail-pick">🖼️ Choose image</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="youtube-thumbnail-ai" aria-expanded="false" aria-controls="youtube-ai-panel">✨ Make with AI</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="youtube-thumbnail-remove" style="display:none;">Remove</button>
+                  <input type="file" id="youtube-thumbnail-file" accept="image/jpeg,image/png,image/webp" style="display:none;" aria-labelledby="youtube-thumbnail-label" />
+                </div>
+                <div class="youtube-ai-panel" id="youtube-ai-panel" style="display:none;">
+                  <label for="youtube-ai-idea">What should it show? (optional)</label>
+                  <textarea id="youtube-ai-idea" rows="2" maxlength="600" dir="auto" placeholder="A laptop with a rocket coming out of the screen, dark background"></textarea>
+                  <label for="youtube-ai-text">Text on the thumbnail (optional)</label>
+                  <input type="text" id="youtube-ai-text" maxlength="60" dir="auto" placeholder="Post everywhere" />
+                  <label for="youtube-ai-model">Image model</label>
+                  <select id="youtube-ai-model" disabled><option value="">Loading…</option></select>
+                  <div class="youtube-row">
+                    <button type="button" class="btn btn-primary btn-sm" id="youtube-ai-generate" disabled>✨ Generate</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="youtube-ai-keys">AI keys</button>
+                  </div>
+                  <p class="youtube-note" id="youtube-ai-status" role="status"></p>
+                  <p class="youtube-note">This sends the video's title and description to your AI provider, which charges your key for each image. YouTube doesn't ask for its AI label when only the thumbnail is made with AI.</p>
+                </div></div>
+              <div class="input-group"><label for="youtube-playlist">Playlist (optional)</label>
+                <select id="youtube-playlist"><option value="">None</option></select>
+                <input type="text" id="youtube-new-playlist" maxlength="150" placeholder="New playlist's title" aria-label="New playlist's title" dir="auto" style="display:none;margin-top:6px;" />
+                <div class="youtube-row"><button type="button" class="btn btn-ghost btn-sm" id="youtube-allow-playlists" style="display:none;">Allow playlists</button></div>
+                <p class="youtube-note" id="youtube-playlist-note" role="status" style="display:none;"></p></div>
+              <p style="font-size:12px;color:var(--vscode-descriptionForeground);margin:0;">Public videos are visible to everyone as soon as YouTube has processed them. The text below is the video's description.</p>
+            </div>
+
+            <!-- ═══ AI DISCLOSURE (every platform) ═══ -->
+            <div class="card" id="ai-disclosure-card" hidden>
+              <div class="input-group" style="margin:0;"><label for="ai-disclosure">Was AI used in this post?</label>
+                <select id="ai-disclosure" aria-describedby="ai-disclosure-note">
+                  <option value="">Not stated</option>
+                  <option value="assisted">AI helped write it</option>
+                  <option value="media">It has AI-made images, video or voice</option>
+                  <option value="generated">AI made it</option>
+                </select></div>
+              <p id="ai-disclosure-note" role="status" style="font-size:12px;color:var(--vscode-descriptionForeground);margin:6px 0 0;" hidden></p>
+            </div>
+
             <!-- ═══ THREADS WORKSPACE (X / Bluesky) ═══ -->
             <div class="workspace{{THREADS_ACTIVE}}" id="workspace-threads" data-workspace="threads">
               <div class="card">

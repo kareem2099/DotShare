@@ -1,7 +1,7 @@
 {
   "name": "dotshare-cli",
   "displayName": "DotShare CLI",
-  "description": "Publish posts, images and threads to seven platforms from AI agents, MCP clients or the CLI.",
+  "description": "Publish posts, images and threads to eight platforms from AI agents, MCP clients or the CLI.",
   "version": "3.2.7",
   "mcpName": "io.github.kareem2099/dotshare",
   "bin": {
@@ -16,6 +16,7 @@
     "README.md",
     "LICENSE",
     "docs/AGENT_INTEGRATION.md",
+    "docs/YOUTUBE.md",
     "skills/dotshare/",
     "out/agent/server.js",
     "out/agent/commands.js",
@@ -48,7 +49,8 @@
     "mastodon",
     "bluesky",
     "discord",
-    "devto"
+    "devto",
+    "youtube"
   ],
   "author": "FreeRave",
   "license": "Apache-2.0",

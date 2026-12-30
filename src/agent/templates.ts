@@ -6,7 +6,7 @@ import { StorageSecurityError } from '../security/private-files';
 import { withFileLock } from '../security/locks';
 import { AgentDrafts, draftContentSchema } from './drafts';
 import { AgentPublisher } from './publisher';
-import { accountIdSchema, platformSchema, overrideSchema } from './schema';
+import { accountIdSchema, platformSchema, overrideSchema, aiDisclosureSchema, videoSchema } from './schema';
 import { resolveAccountContent } from './preview';
 import { TEMPLATE_PRESETS } from './template-presets';
 
@@ -17,7 +17,7 @@ const variableSchema = z.object({ description: z.string().max(500).optional(), t
 const textSchema = z.string().max(100000);
 const mediaSchema = z.array(z.string().min(1).max(4096)).max(10);
 const partSchema = z.object({ text: textSchema, media: mediaSchema.default([]) }).strict();
-const variantSchema = z.object({ text: textSchema.optional(), media: mediaSchema.optional(), posts: z.array(partSchema).min(1).max(100).optional() }).strict();
+const variantSchema = z.object({ text: textSchema.optional(), media: mediaSchema.optional(), posts: z.array(partSchema).min(1).max(100).optional(), aiDisclosure: overrideSchema.shape.aiDisclosure }).strict();
 const contentSchema = z.object({
     text: textSchema.default(''), media: mediaSchema.default([]), posts: z.array(partSchema).min(1).max(100).optional(), autoSplit: z.boolean().default(false),
     article: z.object({
@@ -25,6 +25,9 @@ const contentSchema = z.object({
         canonicalUrl: z.string().max(4096).optional(), coverImage: z.string().max(4096).optional(),
         description: z.string().max(1000).optional(), series: z.string().max(1000).optional(),
     }).strict().optional(),
+    aiDisclosure: aiDisclosureSchema.optional(),
+    // The title holds placeholders here; its real limits apply to the rendered draft.
+    video: videoSchema.extend({ title: z.string().min(1).max(1000) }).optional(),
 }).strict();
 const definitionSchema = z.object({
     name: z.string().trim().min(1).max(200), description: z.string().max(1000).default(''), content: contentSchema,

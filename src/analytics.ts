@@ -14,6 +14,7 @@ export class Analytics {
         let blueskyShares = 0;
         let mastodonShares = 0;
         let devtoShares = 0;
+        let youtubeShares = 0;
 
 
         for (const post of history) {
@@ -28,6 +29,7 @@ export class Analytics {
                     case 'bluesky': blueskyShares++; break;
                     case 'mastodon': mastodonShares++; break;
                     case 'devto': devtoShares++; break;
+                    case 'youtube': youtubeShares++; break;
 
                 }
 
@@ -55,6 +57,7 @@ export class Analytics {
             blueskyShares,
             mastodonShares,
             devtoShares,
+            youtubeShares,
 
             successRate
         };

@@ -1,8 +1,10 @@
+import type { AiDisclosure } from './platforms/ai-disclosure';
+
 // ---------------------------------------------------------
 // Core Types
 // ---------------------------------------------------------
 
-export type SocialPlatform = 'linkedin' | 'telegram' | 'x' | 'discord' | 'bluesky' | 'mastodon' | 'devto';
+export type SocialPlatform = 'linkedin' | 'telegram' | 'x' | 'discord' | 'bluesky' | 'mastodon' | 'devto' | 'youtube';
 export type AIProvider = 'gemini' | 'openai' | 'xai' | 'claude' | 'deepseek';
 export type PostStatus = 'queued' | 'processing' | 'completed' | 'failed' | 'retrying' | 'server-scheduled';
 
@@ -30,6 +32,23 @@ export interface PostData {
     media?: string[];
     /** The parts of a thread, in a saved draft. */
     posts?: Array<{ text: string; media?: string[] }>;
+    /** What the user says AI did in this post. */
+    aiDisclosure?: AiDisclosure;
+    /** YouTube's own fields; the text is the description. */
+    youtube?: YouTubeFields;
+}
+
+export interface YouTubeFields {
+    title: string;
+    tags?: string[];
+    privacy?: 'private' | 'unlisted' | 'public';
+    madeForKids?: boolean;
+    notifySubscribers?: boolean;
+    /** A JPEG or PNG file on this computer. */
+    thumbnail?: string;
+    /** An existing playlist, or the title of one to create. */
+    playlistId?: string;
+    newPlaylist?: string;
 }
 
 export interface MediaFile {
@@ -72,6 +91,7 @@ export interface AnalyticsSummary {
     blueskyShares: number;
     mastodonShares: number;
     devtoShares: number;
+    youtubeShares: number;
     successRate: number;
 }
 

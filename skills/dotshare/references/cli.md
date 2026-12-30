@@ -8,6 +8,7 @@ show the preview and wait for a clear yes before `publish` or `schedule`.
 | Step | Command |
 |---|---|
 | Accounts | `dotshare accounts list` |
+| YouTube playlists | `dotshare accounts playlists <accountId>` |
 | Footer for every post | `dotshare accounts footer <accountId> "#Hashtag"` / `--clear` |
 | Save a draft | `dotshare drafts create --input draft.json` |
 | Edit it | `dotshare drafts update <draftId> --revision N --input patch.json` |
@@ -23,7 +24,7 @@ show the preview and wait for a clear yes before `publish` or `schedule`.
 Files:
 - `draft.json`: `{ "title": "…", "content": { …the content fields in tools.md… } }`
 - `patch.json`: `{ "patch": { "text": "…" } }` (and/or `"title"`)
-- `variant.json`: `{ "text"?, "media"?, "posts"?, "firstComment"? }`, or `null` to reset
+- `variant.json`: `{ "text"?, "media"?, "posts"?, "firstComment"?, "aiDisclosure"? }`, or `null` to reset
 
 Notes:
 - `--revision` is required on every command that reads or changes a revision: take
