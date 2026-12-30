@@ -1,0 +1,33 @@
+# Security fixes open a pull request as soon as GitHub knows about a problem.
+# Ordinary updates come once a week, grouped so there is one pull request to review.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: saturday
+    open-pull-requests-limit: 5
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+      minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      # Must match the oldest VS Code version in "engines".
+      - dependency-name: "@types/vscode"
+      # typescript-eslint and ts-jest don't support TypeScript 7 yet.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: saturday
+    groups:
+      actions:
+        patterns: ["*"]

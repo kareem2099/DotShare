@@ -339,12 +339,6 @@ export async function activate(context: vscode.ExtensionContext) {
                 const params = new URLSearchParams(uri.query);
                 const token = params.get('token');
                 
-                Logger.info(`[Extension] Token type: ${typeof token}`);
-                if (token) {
-                    Logger.info(`[Extension] Token length: ${token.length}`);
-                    Logger.info(`[Extension] Starts with ds_prod_: ${token.startsWith('ds_prod_')}`);
-                }
-                
                 if (token) {
                     try {
                         // 1. Store the token (validates format first)
