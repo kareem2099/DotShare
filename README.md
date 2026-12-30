@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/kareem2099/DotShare/master/assets/icons/icon.png" alt="DotShare logo" width="96" height="96">
+<img src="https://raw.githubusercontent.com/kareem2099/DotShare/master/assets/icons/logo.png" alt="DotShare logo" width="96" height="96">
 
 # DotShare
 
@@ -10,7 +10,7 @@ MCP server · CLI · VS Code extension · free and open source
 
 [![CI](https://github.com/kareem2099/DotShare/actions/workflows/ci.yml/badge.svg)](https://github.com/kareem2099/DotShare/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/dotshare-cli?label=dotshare-cli&logo=npm&color=cb3837)](https://www.npmjs.com/package/dotshare-cli)
-[![VS Marketplace Version](https://img.shields.io/visual-studio-marketplace/v/freerave.dotshare?label=VS%20Marketplace&logo=visualstudiocode&color=007ACC)](https://marketplace.visualstudio.com/items?itemName=freerave.dotshare)
+[![VS Marketplace](https://img.shields.io/badge/VS%20Marketplace-Install-007ACC)](https://marketplace.visualstudio.com/items?itemName=freerave.dotshare)
 [![Open VSX](https://img.shields.io/open-vsx/v/freerave/dotshare?label=Open%20VSX&color=a60ee5)](https://open-vsx.org/extension/freerave/dotshare)
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.kareem2099%2Fdotshare-6ea8ff)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.kareem2099/dotshare)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/kareem2099/DotShare/blob/master/LICENSE)

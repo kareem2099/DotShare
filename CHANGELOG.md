@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The DotShare logo now shows on light pages, such as the VS Code Marketplace, where the white logo was invisible. The README no longer shows a "retired badge" for the Marketplace.
+
 ## [3.8.7] - 2026-12-22 — "In Motion"
 
 VS Code extension 3.8.7 and `dotshare-cli` 3.2.7. Videos on Bluesky and from the sidebar, and attachments that are really there when you press Share.
