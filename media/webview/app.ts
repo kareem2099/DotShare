@@ -174,6 +174,8 @@ const PLATFORM = window.__PLATFORM_DATA__?.platform || '';
 const isYouTube = PLATFORM === 'youtube';
 const aiSelect = document.getElementById('ai-disclosure') as HTMLSelectElement | null;
 const aiDisclosure = (): AiDisclosure | undefined => isAiDisclosure(aiSelect?.value) ? aiSelect.value : undefined;
+/** YouTube limits the description in bytes: an Arabic letter counts as two. */
+const textLength = (text: string): number => isYouTube ? new Blob([text]).size : text.length;
 /** The post as it will be sent, with the AI line where the platform has no label of its own. */
 // A YouTube post always carries a video, so it counts as having one before it is attached.
 const outgoing = (parts: Array<{ text: string; media?: string[] }>): Array<{ text: string }> =>
@@ -207,9 +209,9 @@ let scheduleMode: 'social' | 'blog' | 'thread' = 'social';
 function updateCharCounter(): void {
     if (!textarea || !counter) return;
     updateAiNote(activeMediaPaths.length > 0);
-    const len = outgoing([{ text: textarea.value, media: activeMediaPaths }])[0].text.length;
+    const len = textLength(outgoing([{ text: textarea.value, media: activeMediaPaths }])[0].text);
     const max = window.__PLATFORM_DATA__?.maxChars || (activeCommandPlatform && MAX_CHARS_MAP[activeCommandPlatform]) || null;
-    counter.textContent = max ? `${len}/${max}` : String(len);
+    counter.textContent = max ? `${len}/${max}${isYouTube ? ' bytes' : ''}` : String(len);
     counter.className = 'compose-counter';
     if (max) {
         if (len > max) counter.classList.add('error');
@@ -225,7 +227,7 @@ function updateShareBtn(): void {
             && (get<HTMLSelectElement>('youtube-playlist')?.value !== 'new' || !!get<HTMLInputElement>('youtube-new-playlist')?.value.trim())
         : !!textarea?.value.trim();
     const max = window.__PLATFORM_DATA__?.maxChars || (activeCommandPlatform && MAX_CHARS_MAP[activeCommandPlatform]) || null;
-    const tooLong = max ? outgoing([{ text: textarea!.value, media: activeMediaPaths }])[0].text.length > max : false;
+    const tooLong = max ? textLength(outgoing([{ text: textarea!.value, media: activeMediaPaths }])[0].text) > max : false;
 
     const p = activeCommandPlatform || window.__PLATFORM_DATA__?.platform;
 

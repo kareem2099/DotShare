@@ -196,7 +196,8 @@ export class AgentPublisher {
                 await this.adapter(targets[i], account, input, receipt => {
                     result.receipts.push(receipt);
                     this.journal.save(operation);
-                    if (signal?.aborted) throw new Error('Cancelled after this receipt. Check published thread parts before taking further action.');
+                    // With nothing left to post, stopping would only lose what follows it, such as a video's thumbnail.
+                    if (signal?.aborted && result.receipts.length < targets[i].posts.length) throw new Error('Cancelled after this receipt. Check published thread parts before taking further action.');
                 }, alreadyPosted);
                 if (!result.receipts.length) throw new Error('Platform returned no publication receipt; verify the destination before retrying.');
                 result.status = 'published';

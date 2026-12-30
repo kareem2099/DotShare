@@ -3,6 +3,7 @@ import * as path from 'path';
 import { PLATFORM_CONFIGS } from '../../platforms/platform-config';
 import { GIF_LIMITS, VIDEO_LIMITS, imageLimit } from '../../platforms/media';
 import { FIRST_COMMENT_MAX, Platform } from '../schema';
+import { YOUTUBE_DESCRIPTION_MAX, YOUTUBE_TAGS_MAX, YOUTUBE_TITLE_MAX } from '../../platforms/youtube';
 import { AGENT_TOOL_NAMES } from '../tool-names';
 
 // The agent skill states DotShare's limits in prose and tables. These tests keep it
@@ -60,6 +61,18 @@ it('states media sizes and formats as the code does', () => {
             gif: GIF_LIMITS[platform], video: VIDEO_LIMITS[platform], webm: ['mastodon', 'discord', 'youtube'].includes(platform),
         });
     }
+});
+
+it('quotes YouTube\'s limits and DotShare\'s own messages as the code has them', () => {
+    const guide = read('references/youtube.md');
+    expect(guide).toContain(`up to ${YOUTUBE_TITLE_MAX} characters`);
+    expect(guide).toContain(`up to ${YOUTUBE_DESCRIPTION_MAX} **bytes**`);
+    expect(guide).toContain(`up to ${YOUTUBE_TAGS_MAX} characters in total`);
+    const code = ['platforms/youtube.ts', 'platforms/youtube-auth.ts', 'agent/playlists.ts'].map(file => fs.readFileSync(path.resolve(__dirname, '../..', file), 'utf8')).join('\n').replace(/\\'/g, '\'').toLowerCase();
+    const rows = table(guide, 'When something goes wrong').map(row => row[0]);
+    const quoted = rows.filter(cell => !cell.includes('or similar')).flatMap(cell => [...cell.matchAll(/"([^"]+)"/g)].map(match => match[1]));
+    expect(quoted.length).toBeGreaterThan(7);
+    expect(quoted.filter(text => !code.includes(text.toLowerCase()))).toEqual([]);
 });
 
 it('covers every DotShare tool and only real ones', () => {

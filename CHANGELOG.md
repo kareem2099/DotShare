@@ -18,8 +18,11 @@ VS Code extension 3.9.0 and `dotshare-cli` 3.3.0. YouTube uploads, thumbnails ma
 - **OpenRouter** as an AI provider, for writing posts and articles and for thumbnails. One key opens models from many companies, and DotShare shows what each thumbnail cost.
 - **Search in long model lists**, and AI settings opens on the model you chose last instead of the first one.
 - **"Was AI used in this post?"** for every platform, in the sidebar, Library, MCP server, CLI and agent skill. X, YouTube and Dev.to show their own AI label; LinkedIn, Bluesky, Mastodon, Telegram and Discord have none, so a short line is added at the end. Nothing is added unless you choose it.
+- **YouTube's rules, in the open**: before you share, DotShare shows what you confirm about YouTube's Terms and Community Guidelines, and agents need your approval for each upload. The description counter shows bytes, as YouTube counts them, so a long Arabic description isn't refused at the end.
+- **A YouTube guide in the agent skill**: what to ask you, how to connect a channel step by step, and what to do when a limit is reached, a sign-in ends or an upload takes long. The user guide has the same help.
 
 ### Fixed
+- When an agent's app stops waiting for a long upload, the video still gets its thumbnail and playlist.
 - Google's newer API keys are now hidden from error messages and from code sent to an AI provider, like the older ones.
 - The DotShare logo now shows on light pages, such as the VS Code Marketplace, where the white logo was invisible. The README no longer shows a "retired badge" for the Marketplace.
 

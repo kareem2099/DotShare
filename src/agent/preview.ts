@@ -6,7 +6,7 @@ import { PLATFORM_CONFIGS } from '../platforms/platform-config';
 import { assertInstanceSize, fetchInstanceLimits, InstanceLimits } from '../platforms/mastodon';
 import { assertFile, assertMediaMix, mediaKind } from '../platforms/media';
 import { AI_LINES, AiDisclosure, AiLabelMethod, disclose } from '../platforms/ai-disclosure';
-import { assertThumbnail, describeYouTubeFormat, hasAngleBrackets, youTubeFormat } from '../platforms/youtube';
+import { assertThumbnail, describeYouTubeFormat, hasAngleBrackets, YOUTUBE_CERTIFY, youTubeFormat } from '../platforms/youtube';
 import { AgentCloud, CLOUD_IMAGE_MAX, usd } from './cloud';
 import { playlistsNotAllowed } from './playlists';
 
@@ -33,6 +33,8 @@ export function characterCount(text: string, platform: Platform): number {
     if (platform === 'x' || platform === 'mastodon') {
         text = text.replace(/https?:\/\/[^\s]+/giu, 'x'.repeat(23));
     }
+    // YouTube limits the description in bytes.
+    if (platform === 'youtube') return Buffer.byteLength(text);
     if (platform !== 'x') return platform === 'bluesky' ? [...text].length : text.length;
     return [...text].reduce((count, char) => {
         const point = char.codePointAt(0)!;
@@ -181,7 +183,8 @@ export class PostPlanner {
                     if (!part.text.trim() && !part.media.length) throw new Error('An empty post cannot be published.');
                     if (part.media.length > maxMedia) throw new Error(`At most ${maxMedia} media file${maxMedia === 1 ? '' : 's'} per post.`);
                     const characters = characterCount(part.text, account.platform);
-                    if (characters > limit) throw new Error(`Post has ${characters} characters; limit is ${limit}. Enable autoSplit for supported platforms.`);
+                    if (characters > limit) throw new Error(account.platform === 'youtube' ? `The description has ${characters} bytes; YouTube's limit is ${limit}. English letters take one, Arabic letters two and emoji four or more.`
+                        : `Post has ${characters} characters; limit is ${limit}. Enable autoSplit for supported platforms.`);
                     if (account.platform === 'bluesky' && !part.text.trim()) throw new Error('Bluesky posts require text.');
                     const media = part.media.map(ref => this.media(ref, account.platform));
                     assertMediaMix(account.platform, media);
@@ -201,6 +204,7 @@ export class PostPlanner {
                 if (account.platform === 'youtube') {
                     const format = youTubeFormat(posts[0].media[0]);
                     result.warnings.push(`${id}: ${describeYouTubeFormat(format)}${format.kind === 'short' && thumbnail ? ' Its thumbnail is sent after YouTube has processed the video, which can take a few minutes.' : ''}`);
+                    result.warnings.push(`${id}: ${YOUTUBE_CERTIFY}`);
                 }
                 result.targets.push({ accountId: id, platform: account.platform, posts, characterLimit: limit, maxMedia,
                     ...(firstComment !== undefined && account.platform === 'linkedin' && { firstComment }),

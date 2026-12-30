@@ -22,7 +22,7 @@ Used by `create_draft` (under `content`), `preview_post` and `publish_post`:
   addFooter: false,     // optional: leave out the accounts' saved footers this time
   aiDisclosure: "assisted", // or "media" / "generated": what the user says AI did
   video: { title, tags?, privacy, madeForKids?, notifySubscribers?,
-           thumbnail?, playlistId? | newPlaylist? },  // YouTube; see platforms.md
+           thumbnail?, playlistId? | newPlaylist? },  // YouTube; see youtube.md
   article: { title, tags, published, description?, series?, canonicalUrl?, coverImage? }  // Dev.to
 }
 ```

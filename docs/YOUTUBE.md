@@ -77,7 +77,7 @@ A Google Cloud project can upload 100 videos a day.
 |---|---|
 | File | One MP4, MOV or WebM, up to 2 GB |
 | Title | 100 characters, no `<` or `>` |
-| Description | 5,000 characters, no `<` or `>` |
+| Description | 5,000 bytes, no `<` or `>`. An Arabic letter is 2 bytes, so about 2,500 Arabic letters |
 | Tags | 500 characters in total |
 | Thumbnail | JPEG or PNG, up to 50 MB; 16:9 and at least 1280×720 looks best |
 | Playlist | One per upload; a new one takes a title of up to 150 characters |
@@ -142,6 +142,32 @@ voice, DotShare turns on YouTube's own altered-content label. If AI only helped 
 the text, it adds "Written with AI assistance." to the description. YouTube
 [doesn't ask for its label](https://support.google.com/youtube/answer/14328491) when AI only
 helped with things like the script, title or thumbnail.
+
+## Staying within YouTube's rules
+
+- When you share, you confirm that the video follows
+  [YouTube's Terms of Service](https://www.youtube.com/t/terms) and Community Guidelines, and
+  that you have the rights to everything in it.
+- DotShare uploads one video each time you share. An AI agent must show you the preview and
+  get your approval for each upload.
+- Google allows 100 uploads a day for each Google Cloud project, and YouTube has its own daily
+  limit for each channel. When one is used up, DotShare says so and stops.
+- Create one Google Cloud project, for your own channel. YouTube forbids
+  [creating more to get a higher limit](https://developers.google.com/youtube/terms/developer-policies-guide),
+  and can suspend the project or the Google account. Keep the client file to yourself.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| Google says access is blocked, or the sign-in was "not allowed" | Add your own Google account under **Audience → Test users**, then connect again |
+| The sign-in expired | Connect again. In "Testing" this happens every 7 days; **Audience → Publish app** stops it |
+| "YouTube Data API isn't enabled" | Enable **YouTube Data API v3** in the same Google project and wait a few minutes |
+| "This Google account has no YouTube channel yet" | Create a channel on youtube.com with that account |
+| A daily upload limit is used up | Nothing was uploaded. Try again tomorrow |
+| The thumbnail was refused | [Verify your phone number](https://www.youtube.com/verify), then add it in YouTube Studio |
+| The video is up, but its thumbnail or playlist is missing | Finish it in YouTube Studio. Don't upload the video again |
+| DotShare isn't sure whether the video was uploaded | Look in YouTube Studio → **Content** before you try again |
 
 ## Disconnect
 
