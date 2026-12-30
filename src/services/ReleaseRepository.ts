@@ -4,6 +4,7 @@ import { promises as fs } from 'fs';
 import * as path from 'path';
 import { promisify } from 'util';
 import { ReleaseContextScope } from '../types/dotshare-ai';
+import { readTextFile } from '../utils/read-text-file';
 
 const execute = promisify(execFile);
 const MAX_FILE_BYTES = 512 * 1024;
@@ -125,8 +126,7 @@ export class ReleaseRepository {
             const realFile = await fs.realpath(path.join(this.root, file));
             const relative = path.relative(realRoot, realFile);
             if (relative.startsWith('..') || path.isAbsolute(relative)) return '';
-            if ((await fs.stat(realFile)).size > MAX_FILE_BYTES) return '';
-            return await fs.readFile(realFile, 'utf8');
+            return readTextFile(realFile, MAX_FILE_BYTES);
         } catch { return ''; }
     }
 }

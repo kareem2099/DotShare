@@ -7,6 +7,7 @@ import { execFile } from 'child_process';
 import { defaultAgentHome } from './accounts';
 import { McpLaunch, ProbeMcp, probeMcp } from './mcp-probe';
 import { withFileLock } from '../security/locks';
+import { readTextFile } from '../utils/read-text-file';
 import { SkillInstall, installSkill, skillDirectory, skillSource } from './skill';
 
 export type SetupClient = 'codex' | 'claude' | 'cursor' | 'antigravity' | 'generic';
@@ -78,8 +79,7 @@ export function readJsonClientConfig(file: string): JsonClientConfig {
     try {
         if (fs.existsSync(file)) {
             file = fs.realpathSync(file);
-            if (!fs.statSync(file).isFile() || fs.statSync(file).size > 1024 * 1024) throw new Error();
-            original = fs.readFileSync(file, 'utf8');
+            original = readTextFile(file, 1024 * 1024);
         }
     } catch { throw new Error('Cannot read the MCP client configuration. Check its file path and permissions.'); }
     let document: Record<string, unknown> | undefined;
@@ -99,15 +99,8 @@ export function claudeConfigPath(environment: Record<string, string | undefined>
 }
 /** Claude Code's dotshare entry, only read here. Undefined when there is none or the file can't be read. */
 function readClaudeEntry(file: string): Record<string, unknown> | undefined {
-    let descriptor: number | undefined;
-    try {
-        // Check and read the same open file, so it can't be swapped in between.
-        descriptor = fs.openSync(file, 'r');
-        const stat = fs.fstatSync(descriptor);
-        if (!stat.isFile() || stat.size > 64 * 1024 * 1024) return undefined;
-        return object(object(object(JSON.parse(fs.readFileSync(descriptor, 'utf8')))?.mcpServers)?.dotshare);
-    } catch { return undefined; }
-    finally { if (descriptor !== undefined) fs.closeSync(descriptor); }
+    try { return object(object(object(JSON.parse(readTextFile(file, 64 * 1024 * 1024)))?.mcpServers)?.dotshare); }
+    catch { return undefined; }
 }
 /** A dotshare entry that starts DotShare from another place, such as a source checkout, npx or an older Node version. */
 function launchesDotShare(entry: Record<string, unknown>): boolean {
@@ -127,8 +120,7 @@ export function readClientConfig(file: string): ClientConfig {
     try {
         if (fs.existsSync(file)) {
             file = fs.realpathSync(file);
-            if (!fs.statSync(file).isFile() || fs.statSync(file).size > 1024 * 1024) throw new Error();
-            original = fs.readFileSync(file, 'utf8');
+            original = readTextFile(file, 1024 * 1024);
         }
     } catch { throw new Error('Cannot read the MCP client configuration. Check its file path and permissions.'); }
     let document: Record<string, unknown>;

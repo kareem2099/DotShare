@@ -4,6 +4,7 @@ import * as os from 'os';
 import { parse } from 'smol-toml';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/client/stdio';
+import { readTextFile } from '../utils/read-text-file';
 import { LIBRARY_TOOLS, LibraryTool, LibraryConnection, ToolOutput, LibrarySnapshot } from './contracts';
 
 interface Launch { command: string; args: string[]; cwd: string; env: Record<string, string>; home: string; config: string; timeout: number; startup: number; allowed: LibraryTool[]; }
@@ -33,8 +34,7 @@ export function libraryConfigSources(file?: string, environment: NodeJS.ProcessE
 }
 function readEntry(source: ConfigSource): Record<string, unknown> | undefined {
     // ~/.claude.json also holds Claude Code's own state, so JSON files may be larger than a TOML config.
-    if (fs.statSync(source.file).size > (source.json ? 16 : 1) * 1024 * 1024) throw new Error();
-    const text = fs.readFileSync(source.file, 'utf8');
+    const text = readTextFile(source.file, (source.json ? 16 : 1) * 1024 * 1024);
     const document = source.json ? object(JSON.parse(text)) : parse(text, { unsafeKeyBehaviour: 'throw' });
     if (!document) throw new Error();
     return object(object(source.json ? document.mcpServers : document.mcp_servers)?.dotshare);

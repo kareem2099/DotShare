@@ -2,6 +2,7 @@ import axios from 'axios';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { removeTempMedia } from '../temp-media';
 import { resolveThreadMedia } from '../thread-media';
 
 jest.mock('axios');
@@ -16,7 +17,7 @@ beforeEach(() => {
     tempPaths = [];
 });
 afterEach(() => {
-    for (const p of tempPaths) fs.rmSync(p, { force: true });
+    removeTempMedia(tempPaths);
     fs.rmSync(dir, { recursive: true, force: true });
 });
 

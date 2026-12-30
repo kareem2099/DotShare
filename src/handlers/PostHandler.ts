@@ -2,7 +2,6 @@ import * as vscode from 'vscode';
 import { formatXCharge, isXViaDotSuite, publishXViaDotSuite } from '../services/XViaDotSuite';
 import * as fs from 'fs';
 import * as path from 'path';
-import * as os from 'os';
 import { HistoryService } from '../services/HistoryService';
 import { AnalyticsService } from '../services/AnalyticsService';
 import { MediaService } from '../services/MediaService';
@@ -40,6 +39,7 @@ import { shareToDevTo } from '../platforms/devto';
 
 import { parseFrontMatter } from '../utils/frontmatter-parser';
 import { resolveThreadMedia } from '../utils/thread-media';
+import { removeTempMedia, writeTempMedia } from '../utils/temp-media';
 import { connectionProblem, failure } from '../platforms/delivery';
 import { openDotSuiteLogin } from '../utils/editor-link';
 import { IMAGE_TYPES, assertMedia, hasVideoExtension } from '../platforms/media';
@@ -1447,9 +1447,7 @@ export class PostHandler {
             }
         }
 
-        for (const tempPath of tempMediaPaths) {
-            try { fs.unlinkSync(tempPath); } catch { /* The system cleans its temp folder. */ }
-        }
+        removeTempMedia(tempMediaPaths);
 
         if (successCount === platforms.length) {
             this.sendSuccess(`Successfully shared to all ${platforms.length} platform(s)!`);
@@ -1515,10 +1513,7 @@ export class PostHandler {
                     postMedia = await resolveThreadMedia(currentPost.mediaFilePaths, tempMediaPaths);
                 } else if (currentPost.mediaBase64 && currentPost.mediaType) {
                     const ext = currentPost.mediaType.split('/')[1] || 'png';
-                    const tempFileName = `thread_media_${i}_${Date.now()}.${ext}`;
-                    const tempPath = path.join(os.tmpdir(), tempFileName);
-                    const buffer = Buffer.from(currentPost.mediaBase64, 'base64');
-                    fs.writeFileSync(tempPath, buffer);
+                    const tempPath = writeTempMedia(Buffer.from(currentPost.mediaBase64, 'base64'), ext);
                     tempMediaPaths.push(tempPath);
                     postMedia = [tempPath];
                 }
@@ -1572,14 +1567,7 @@ export class PostHandler {
             const errorMessage = error instanceof Error ? error.message : String(error);
             this.sendError(`Thread sharing failed: ${errorMessage}`);
         } finally {
-            // Cleanup all temp files
-            for (const tempPath of tempMediaPaths) {
-                try {
-                    if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
-                } catch (e) {
-                    Logger.info('[PostHandler] Failed to clean up temp media file:', e);
-                }
-            }
+            removeTempMedia(tempMediaPaths);
         }
     }
 

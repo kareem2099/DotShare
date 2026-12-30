@@ -10,6 +10,7 @@ import {
     ActiveEditorContext
 } from '../types/dotshare-ai';
 import { Logger } from '../utils/Logger';
+import { readTextFile } from '../utils/read-text-file';
 import { ReleaseRepository } from './ReleaseRepository';
 import { extractSourceExcerpts } from './SourceExcerptExtractor';
 import { ReleaseContextScope, ReleaseDocument } from '../types/dotshare-ai';
@@ -171,8 +172,8 @@ export class ProjectContextService {
             const root = await fsPromises.realpath(workspacePath);
             const source = await fsPromises.realpath(path.join(root, file));
             const relative = path.relative(root, source);
-            if (relative.startsWith('..') || path.isAbsolute(relative) || (await fsPromises.stat(source)).size > 512 * 1024) return '';
-            return await fsPromises.readFile(source, 'utf8');
+            if (relative.startsWith('..') || path.isAbsolute(relative)) return '';
+            return readTextFile(source, 512 * 1024);
         } catch { return ''; }
     }
 
