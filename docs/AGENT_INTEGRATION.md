@@ -177,7 +177,7 @@ For a source checkout, substitute `node bin/dotshare-agent.js` for `dotshare-age
 If you switched from a source checkout to the installed package, use
 `dotshare-agent setup --dry-run --replace` to review the new launcher paths.
 Then run `dotshare-agent setup --replace` to replace the existing DotShare entry.
-Review the media roots and include `--media-root` for any directory you want to allow.
+Allowed media roots are kept; pass `--media-root` to choose others, or `--text-only` for none.
 
 `protect` verifies existing account access, repairs private permissions and converts
 existing plaintext records in place. It verifies preserved content without making
@@ -230,14 +230,16 @@ dotshare-agent setup --config /absolute/path/to/config.toml --json
 
 `--dry-run` checks the server and prints a configuration preview without writing
 settings. `--client claude` adds DotShare to Claude Code's user scope by running
-`claude mcp add-json` (with `--dry-run` it prints that command instead).
+`claude mcp add-json` (with `--dry-run` it prints that command instead). Run it again
+after an upgrade: it updates the entry and keeps your allowed folders.
 `--client cursor` merges a `dotshare` entry into `~/.cursor/mcp.json` (or `--config`),
 keeping other servers and settings and saving a backup. `--client antigravity` does the
 same in `~/.gemini/config/mcp_config.json`, which the Antigravity app and CLI share; then
 refresh MCP servers in the agent panel (Customizations → MCP Servers) and start a new
 conversation. `--client generic` prints an
 `mcpServers` JSON snippet for manual import; adapt the wrapper key to your client's format. A different existing DotShare server
-is preserved unless `--replace` is explicitly supplied. Existing inline/dotted-key
+is preserved unless `--replace` is explicitly supplied; replacing another DotShare
+installation keeps its accounts directory and allowed folders. Existing inline/dotted-key
 DotShare TOML entries must be converted to `[mcp_servers.dotshare]` before automatic
 updates; malformed config files are never overwritten. `CODEX_HOME` is honored.
 

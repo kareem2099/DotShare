@@ -117,9 +117,6 @@ export class DotShareAuth {
         // URL decode the token in case it was URL-encoded during transmission
         const decodedToken = decodeURIComponent(token);
         
-        Logger.info(`[DotShareAuth] Token length before decode: ${token?.length}`);
-        Logger.info(`[DotShareAuth] Token length after decode: ${decodedToken.length}`);
-        Logger.info(`[DotShareAuth] Decoded token starts with ds_prod_: ${decodedToken.startsWith('ds_prod_')}`);
         
         // Validate token format: should start with 'ds_prod_' and be 56 chars total
         if (!decodedToken.startsWith('ds_prod_') || decodedToken.length !== 56) {

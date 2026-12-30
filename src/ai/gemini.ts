@@ -11,7 +11,8 @@ export async function generatePost(geminiKey: string, modelName: string): Promis
     const context = await buildProjectContext();
     if (!context) return null;
 
-    const ai = new GoogleGenAI({ apiKey: geminiKey, httpOptions: { timeout: 90_000 } });
+    // v1beta serves the -latest and preview models that the model list offers; v1 doesn't.
+    const ai = new GoogleGenAI({ apiKey: geminiKey, apiVersion: 'v1beta', httpOptions: { timeout: 90_000 } });
 
     try {
         const response = await ai.models.generateContent({
@@ -64,7 +65,7 @@ export async function generateCustomContent(
         throw new Error('Gemini model is required.');
     }
 
-    const ai = new GoogleGenAI({ apiKey: geminiKey, httpOptions: { timeout: 90_000 } });
+    const ai = new GoogleGenAI({ apiKey: geminiKey, apiVersion: 'v1beta', httpOptions: { timeout: 90_000 } });
     try {
         const response = await ai.models.generateContent({
             model,

@@ -177,7 +177,53 @@ describe('setup for Claude Code and Cursor', () => {
         fs.writeFileSync(path.join(root, 'bin/dotshare-mcp.js'), '');
         current = { root, node: process.execPath, server: path.join(root, 'bin/dotshare-mcp.js') };
     });
-    const context = (run?: jest.Mock) => ({ installation: current, home: path.join(home, 'agent'), environment: {}, probe, ...(run && { run }) });
+    const context = (run?: jest.Mock) => ({ installation: current, home: path.join(home, 'agent'), userHome: home, environment: {}, probe, ...(run && { run }) });
+    const media = () => { const folder = path.join(home, 'media'); fs.mkdirSync(folder, { recursive: true }); return fs.realpathSync(folder); };
+    const claudeHas = (entry: unknown, folder = home) => { fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(path.join(folder, '.claude.json'), JSON.stringify({ mcpServers: { dotshare: entry } })); };
+    const ok = { code: 0, output: '' };
+    const exists = { code: 1, output: 'MCP server dotshare already exists in user config' };
+
+    it('updates its own Claude Code entry without --replace, keeping folders, accounts and other settings', async () => {
+        const accounts = path.join(home, 'my-accounts');
+        const env = { DOTSHARE_HOME: accounts, DOTSHARE_MEDIA_ROOTS: media(), DOTSUITE_API_URL: 'https://private.example' };
+        claudeHas({ type: 'stdio', command: '/old/node', args: [current.server], env });
+        const run = jest.fn().mockResolvedValueOnce(exists).mockResolvedValue(ok);
+        const result = await runSetup({ client: 'claude' }, { ...context(run), home: undefined });
+        expect(result).toMatchObject({ changed: true, mediaRoots: [media()] });
+        expect(run.mock.calls.map(call => call[1][1])).toEqual(['add-json', 'remove', 'add-json']);
+        expect(JSON.parse(run.mock.calls[2][1][5])).toEqual({ type: 'stdio', command: process.execPath, args: [current.server], env });
+        expect(JSON.stringify(result)).not.toContain('private.example');
+
+        claudeHas({ type: 'stdio', command: process.execPath, args: [current.server], env });
+        run.mockClear();
+        expect((await runSetup({ client: 'claude' }, { ...context(run), home: undefined })).changed).toBe(false);
+        expect(run).not.toHaveBeenCalled();
+    });
+    it('puts the old Claude Code entry back when the new one is refused', async () => {
+        const old = { command: '/old/node', args: [current.server], env: {} };
+        const config = path.join(home, 'claude-config'); claudeHas(old, config);
+        const run = jest.fn().mockResolvedValueOnce(exists).mockResolvedValueOnce(ok).mockResolvedValueOnce({ code: 1, output: 'refused' }).mockResolvedValueOnce(ok);
+        await expect(runSetup({ client: 'claude' }, { ...context(run), environment: { CLAUDE_CONFIG_DIR: config } })).rejects.toThrow('did not accept');
+        expect(JSON.parse(run.mock.calls[3][1][5])).toEqual(old);
+    });
+    it('keeps folders when replacing another DotShare installation, but nothing from an unrelated server', async () => {
+        const env = { DOTSHARE_MEDIA_ROOTS: media(), OTHER: 'x' };
+        for (const [args, roots] of [[['/elsewhere/bin/dotshare-mcp.js'], [media()]], [['-y', 'dotshare-cli@3.2.7'], [media()]], [['/elsewhere/other.js'], []]] as const) {
+            claudeHas({ command: 'node', args, env });
+            const run = jest.fn().mockResolvedValue(ok);
+            await expect(runSetup({ client: 'claude' }, context(run))).rejects.toThrow('--replace');
+            expect(run).not.toHaveBeenCalled();
+            expect((await runSetup({ client: 'claude', replace: true }, context(run))).mediaRoots).toEqual(roots);
+            expect(JSON.parse(run.mock.calls[0][1][5]).env.OTHER).toBeUndefined();
+        }
+    });
+    it('keeps allowed folders and other DotShare settings in Cursor when setup runs again', async () => {
+        const config = path.join(home, 'cursor-again.json');
+        fs.writeFileSync(config, JSON.stringify({ mcpServers: { dotshare: { command: '/old/node', args: [current.server], disabled: false, env: { DOTSHARE_MEDIA_ROOTS: media(), EXTRA: '1' } } } }));
+        expect((await runSetup({ client: 'cursor', config }, context())).mediaRoots).toEqual([media()]);
+        expect(readJsonClientConfig(config).entry).toMatchObject({ command: process.execPath, disabled: false, env: { DOTSHARE_MEDIA_ROOTS: media(), EXTRA: '1' } });
+        expect((await runSetup({ client: 'cursor', config, textOnly: true }, context())).mediaRoots).toEqual([]);
+    });
 
     it('merges into Cursor mcp.json, keeping other servers and a backup', async () => {
         const config = path.join(home, 'cursor', 'mcp.json');

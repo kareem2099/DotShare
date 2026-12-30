@@ -75,7 +75,7 @@ export async function generateThumbnail(provider: ImageProvider, apiKey: string,
     }
     try {
         if (provider === 'gemini') {
-            const response = await new GoogleGenAI({ apiKey, httpOptions: { timeout: TIMEOUT } }).models.generateContent({
+            const response = await new GoogleGenAI({ apiKey, apiVersion: 'v1beta', httpOptions: { timeout: TIMEOUT } }).models.generateContent({
                 model, contents: prompt, config: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: idea.vertical ? '9:16' : '16:9' } },
             });
             const image = response.candidates?.[0]?.content?.parts?.find(part => !part.thought && part.inlineData?.data)?.inlineData;

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Running `dotshare-agent setup --client claude` again after an upgrade works**, and keeps your allowed media folders and accounts directory. It used to stop and suggest `--replace`, which removed the folders. Setup for Cursor and Antigravity keeps them too, along with your other settings for DotShare.
+
+### Security
+- Updated DOMPurify, Axios and protobufjs, which had published advisories, and the other libraries.
+- The sign-in log no longer records the length or prefix of your DotSuite key.
+- [SECURITY.md](SECURITY.md#what-leaves-your-computer) explains exactly what cloud sync sends to DotSuite and how to delete it.
+
 ## [3.9.0] - 2026-12-30 — "On Camera"
 
 VS Code extension 3.9.0 and `dotshare-cli` 3.3.0. YouTube uploads, thumbnails made with AI, and a way to say when AI was used.

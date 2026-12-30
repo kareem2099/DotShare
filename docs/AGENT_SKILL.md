@@ -53,7 +53,7 @@ agent session afterwards so it loads the skill.
 
 ## Keep it up to date
 
-Run `setup` again after you upgrade `dotshare-cli`. It replaces the old copy of the
+Run `setup` again after you upgrade `dotshare-cli`. It keeps your allowed media folders and replaces the old copy of the
 skill as a whole, in one step. To check it, run doctor with the same client:
 
 ```sh

@@ -23,8 +23,23 @@ every platform adapter, or the separate DotSuite backend has been audited.
 - The legacy CLI relay publishing path is disabled: it used to send raw platform
   credentials to a configured intermediary. Legacy login no longer echoes secrets.
   Use `accounts add` and the direct named-account publishing commands/tools.
-- Cloud credential sync remains a separate explicit-consent feature of the extension;
-  this change does not verify or change the remote backend's credential storage.
+- Cloud credential sync is separate and needs explicit consent; see below.
+
+## What leaves your computer
+
+- **Direct publishing** sends each credential only to its own platform.
+- **Cloud sync is off until you allow it.** Scheduling runs on DotSuite's servers, so
+  it needs a copy of the platform credentials you choose to sync. In VS Code, DotShare
+  asks for consent first (Mastodon has its own prompt). From then on, connecting X or
+  LinkedIn also sends that account's access token, refresh token and expiry to DotSuite
+  over HTTPS, with your DotSuite key and a hashed machine ID. In the CLI, only
+  `dotshare-agent cloud sync <account>` does this; no MCP tool can.
+- **To delete the copies**, run `dotshare-agent cloud remove <platform>`, or email
+  support@dotsuite.dev. DotShare: Clear All Credentials removes only what is stored on
+  your computer, and doesn't revoke tokens at the platform.
+- **Suspended DotSuite accounts:** when DotSuite's server answers that an account is
+  suspended, the extension saves that answer on your computer and stops loading its
+  commands. It's a notice, not a security control; the server makes the decision.
 
 ## Encrypted shared library
 

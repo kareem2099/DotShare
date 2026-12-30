@@ -93,6 +93,28 @@ export function readJsonClientConfig(file: string): JsonClientConfig {
     return { file, original, document, entry };
 }
 
+/** Claude Code keeps user-scope MCP servers in .claude.json, in the home directory or CLAUDE_CONFIG_DIR. */
+export function claudeConfigPath(environment: Record<string, string | undefined> = process.env, home = os.homedir()): string {
+    return path.join(path.resolve(environment.CLAUDE_CONFIG_DIR || home), '.claude.json');
+}
+/** Claude Code's dotshare entry, only read here. Undefined when there is none or the file can't be read. */
+function readClaudeEntry(file: string): Record<string, unknown> | undefined {
+    let descriptor: number | undefined;
+    try {
+        // Check and read the same open file, so it can't be swapped in between.
+        descriptor = fs.openSync(file, 'r');
+        const stat = fs.fstatSync(descriptor);
+        if (!stat.isFile() || stat.size > 64 * 1024 * 1024) return undefined;
+        return object(object(object(JSON.parse(fs.readFileSync(descriptor, 'utf8')))?.mcpServers)?.dotshare);
+    } catch { return undefined; }
+    finally { if (descriptor !== undefined) fs.closeSync(descriptor); }
+}
+/** A dotshare entry that starts DotShare from another place, such as a source checkout, npx or an older Node version. */
+function launchesDotShare(entry: Record<string, unknown>): boolean {
+    return Array.isArray(entry.args) && entry.args.some(arg => typeof arg === 'string'
+        && (/(^|[\\/])dotshare-mcp\.js$/.test(arg) || /^dotshare-cli(@[\w.-]+)?$/.test(arg)));
+}
+
 const runCommand: RunCommand = (command, args) => new Promise(resolve => {
     execFile(command, args, { timeout: 60000, windowsHide: true, shell: false }, (error, stdout, stderr) => {
         const code = error ? typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : 127 : 0;
@@ -196,15 +218,17 @@ function writeConfig(config: Pick<ClientConfig, 'file' | 'original'>, next: stri
  * Adds DotShare to Claude Code's user scope through its own CLI rather than
  * editing ~/.claude.json, which Claude Code rewrites while it runs.
  */
-async function addToClaudeCode(entry: Record<string, unknown>, replace: boolean, run: RunCommand): Promise<boolean> {
-    const add = (): Promise<{ code: number; output: string }> => run('claude', ['mcp', 'add-json', '--scope', 'user', 'dotshare', JSON.stringify(entry)]);
+async function addToClaudeCode(entry: Record<string, unknown>, prior: Record<string, unknown> | undefined, replace: boolean, run: RunCommand): Promise<boolean> {
+    const add = (value = entry): Promise<{ code: number; output: string }> => run('claude', ['mcp', 'add-json', '--scope', 'user', 'dotshare', JSON.stringify(value)]);
     let result = await add();
     if (result.code === 127) throw new Error('The claude command was not found. Install Claude Code, or run setup --client claude --dry-run and add the printed command yourself.');
     if (result.code !== 0 && /already exists/i.test(result.output)) {
-        if (!replace) throw new Error('Claude Code already has a dotshare MCP server. Use --replace to replace it.');
+        if (!replace) throw new Error('Claude Code already has a dotshare MCP server that setup could not read. Check it with: claude mcp get dotshare. To replace it, use --replace, and add --media-root for each folder you want to allow.');
         const removed = await run('claude', ['mcp', 'remove', '--scope', 'user', 'dotshare']);
         if (removed.code !== 0) throw new Error('Could not replace the existing dotshare server in Claude Code. Remove it with: claude mcp remove dotshare');
         result = await add();
+        // Don't leave Claude Code without DotShare when it refuses the new entry.
+        if (result.code !== 0 && prior) await add(prior);
     }
     if (result.code !== 0) throw new Error('Claude Code did not accept the DotShare server. Run setup --client claude --dry-run and add the printed command yourself.');
     return true;
@@ -221,12 +245,15 @@ export async function runSetup(options: SetupOptions = {}, context: SetupContext
     const environment = context.environment || process.env;
     const config = client === 'codex' ? readClientConfig(configPath(options.config, environment)) : undefined;
     const json = JSON_CLIENTS.includes(client) ? readJsonClientConfig(jsonConfigPath(client, options.config)) : undefined;
-    const prior = config?.entry || json?.entry;
+    const prior = config?.entry || json?.entry || (client === 'claude' ? readClaudeEntry(claudeConfigPath(environment, context.userHome)) : undefined);
     const conflict = prior && !sameServer(prior, current);
-    if (conflict && !options.replace) throw new Error('Another DotShare server is already configured. Use --replace to replace only that entry, or --client generic to generate a snippet.');
-    const base = conflict ? {} : client === 'codex' ? prior || {} : {};
+    // A Claude Code dry run only prints a command, so it can go on.
+    if (conflict && !options.replace && !(client === 'claude' && options.dryRun)) throw new Error('Another DotShare server is already configured. Use --replace to replace only that entry, or --client generic to generate a snippet.');
+    const base = conflict ? {} : prior || {};
     const inheritedVariables = forwardedVariables(base.env_vars);
-    const previousEnv = object(base.env) || {};
+    // Replacing another DotShare installation keeps its accounts directory and allowed folders, and nothing else.
+    const replacedEnv = conflict && launchesDotShare(prior) ? object(prior.env) || {} : {};
+    const previousEnv = object(base.env) || Object.fromEntries(['DOTSHARE_HOME', 'DOTSHARE_MEDIA_ROOTS'].filter(name => typeof replacedEnv[name] === 'string').map(name => [name, replacedEnv[name]]));
     const roots = mediaRoots(options.textOnly ? [] : options.mediaRoot ?? String(previousEnv.DOTSHARE_MEDIA_ROOTS ?? environment.DOTSHARE_MEDIA_ROOTS ?? '').split(path.delimiter).filter(Boolean));
     const home = path.resolve(context.home || String(previousEnv.DOTSHARE_HOME || environment.DOTSHARE_HOME || defaultAgentHome()));
     const managed = {
@@ -241,6 +268,7 @@ export async function runSetup(options: SetupOptions = {}, context: SetupContext
     if (!probe.success) throw new Error(probe.message);
     // JSON clients (Claude Code, Cursor, Antigravity, generic) take an absolute server path and no cwd.
     const jsonEntry = { command: managed.command, args: managed.args, env: managed.env };
+    const jsonSettings = { ...base, ...jsonEntry, env: entry.env };
     // Never include inherited client secrets or other server settings in the output.
     const snippet = client === 'codex' ? stringify({ mcp_servers: { dotshare: managed } })
         : client === 'claude' ? `claude mcp add-json --scope user dotshare '${JSON.stringify(jsonEntry)}'`
@@ -253,12 +281,14 @@ export async function runSetup(options: SetupOptions = {}, context: SetupContext
         configFile = config.file;
         if (changed && !options.dryRun) backupPath = writeConfig(config, replaceCodexEntry(config, entry)) || undefined;
     } else if (json) {
-        changed = JSON.stringify(prior || {}) !== JSON.stringify(jsonEntry);
+        changed = JSON.stringify(prior || {}) !== JSON.stringify(jsonSettings);
         configFile = json.file;
-        const servers = { ...(object(json.document.mcpServers) || {}), dotshare: jsonEntry };
+        const servers = { ...(object(json.document.mcpServers) || {}), dotshare: jsonSettings };
         if (changed && !options.dryRun) backupPath = writeConfig(json, `${JSON.stringify({ ...json.document, mcpServers: servers }, null, 2)}\n`) || undefined;
     } else if (client === 'claude' && !options.dryRun) {
-        changed = await addToClaudeCode(jsonEntry, Boolean(options.replace), context.run || runCommand);
+        // The entry of this same installation is updated without --replace, and left alone when nothing changed.
+        changed = JSON.stringify(prior || {}) !== JSON.stringify(jsonSettings)
+            && await addToClaudeCode(jsonSettings, prior, Boolean(options.replace || prior), context.run || runCommand);
     }
     const skill = setupSkill(client, current, options, environment, context.userHome, path.join(home, 'skill-backups'));
     const reload = client === 'codex' ? 'Restart/reconnect Codex to load DotShare.'
