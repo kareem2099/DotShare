@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Running `dotshare-agent setup --client claude` again after an upgrade works**, and keeps your allowed media folders and accounts directory. It used to stop and suggest `--replace`, which removed the folders. Setup for Cursor and Antigravity keeps them too, along with your other settings for DotShare.
 
 ### Security
+- **Sign-in links are accepted only for a sign-in you started.** Each Connect now sends a one-time code, and DotShare ignores an answer without it. Before, a link made by someone else could switch your DotSuite, X or LinkedIn account to theirs if you agreed to open it.
+- A DotSuite key is checked before it's saved, so a rejected one no longer signs you out.
 - Updated DOMPurify, Axios and protobufjs, which had published advisories, and the other libraries.
 - Media for a thread is saved in a private temporary folder before it's sent. On a shared computer, other users could read it in the system's temp directory.
 - Settings files are checked and read in one step, and a new article file never writes over one that is already there.

@@ -5,8 +5,8 @@ import { DotShareProvider } from './ui/DotShareProvider';
 import { DotShareWebView } from './ui/DotShareWebView';
 import { WhatsNewProvider } from './ui/WhatsNewProvider';
 import { StorageManager } from './storage/storage-manager';
-import { DOTSUITE_CODESNAP_URL, DOTSUITE_CORE_API_URL } from './constants';
-import { X_VIA_KEY } from './services/XViaDotSuite';
+import { DOTSUITE_CODESNAP_URL } from './constants';
+import { handleSignInLink } from './handlers/SignInHandler';
 import { Logger } from './utils/Logger';
 import { TokenManager } from './services/TokenManager';
 import { DotShareAuth } from './services/DotShareAuth';
@@ -330,185 +330,13 @@ export async function activate(context: vscode.ExtensionContext) {
     );
     await checkVersionAndShowWhatsNew(context);
 
-    // ── URI Handler (OAuth callback & Magic Link Login) ─────────────
-    const uriHandler = vscode.window.registerUriHandler({
-        async handleUri(uri: vscode.Uri) {
-            Logger.info(`[Extension] Path: ${uri.path}`);
-            
-            if (uri.path === '/login') {
-                const params = new URLSearchParams(uri.query);
-                const token = params.get('token');
-                
-                if (token) {
-                    try {
-                        // 1. Store the token (validates format first)
-                        await DotShareAuth.storeToken(context, token);
-                        
-                        // 2. 🛡️ Security Check: confirm the token is real by pinging Rust backend
-                        const verification = await DotShareAuth.verifyToken(context);
-                        
-                        if (verification.valid) {
-                            const tierInfo = await DotShareAuth.fetchTierInfo(context);
-                            vscode.window.showInformationMessage(`✓ DotShare: Successfully connected to DotSuite Cloud! (Tier: ${tierInfo?.tier || 'Unknown'})`);
-                            vscode.commands.executeCommand('workbench.view.extension.dotshare-container');
-                            
-                            // Push fetchProfile to the sidebar so the cloud section
-                            // switches immediately from "logged out" → "logged in"
-                            provider.postMessage({ command: 'fetchProfile' });
-                            provider.reloadConfiguration();
-                            DotShareWebView.reloadConfiguration();
-                        } else if (verification.reason === 'server_error') {
-                            // 5xx or network error — the token may be fine, don't delete it
-                            Logger.warn('[Extension] Backend unreachable during token verification — keeping token, will retry on next use');
-                            // Still push fetchProfile so the sidebar can show a partial connected state
-                            provider.postMessage({ command: 'fetchProfile' });
-                            vscode.window.showWarningMessage(
-                                '⚠️ DotShare: Could not reach the DotSuite server to verify your key. ' +
-                                'The key has been saved — your connection will be confirmed automatically once the server is back online.',
-                                'Retry Now'
-                            ).then(async (sel) => {
-                                if (sel === 'Retry Now') {
-                                    const retry = await DotShareAuth.verifyToken(context);
-                                    if (retry.valid) {
-                                        vscode.window.showInformationMessage('✓ DotShare: Connection verified successfully!');
-                                        vscode.commands.executeCommand('workbench.view.extension.dotshare-container');
-                                        provider.postMessage({ command: 'fetchProfile' });
-                                    } else if (retry.reason === 'unauthorized') {
-                                        vscode.window.showErrorMessage('❌ DotShare: Security Alert — Invalid token. Please generate a new key.');
-                                        await DotShareAuth.logout(context);
-                                        provider.postMessage({ command: 'LOGOUT_SUCCESS' });
-                                    }
-                                }
-                            });
-                        } else {
-                            // 401/403 — the token is genuinely invalid; remove it immediately
-                            Logger.warn('[Extension] Token rejected by backend (401/403) — removing stored token');
-                            vscode.window.showErrorMessage('❌ DotShare: Security Alert — Invalid or fake API token received from link. Please try generating a new key.');
-                            await DotShareAuth.logout(context);
-                        }
-                    } catch (error) {
-                        const errorMessage = error instanceof Error ? error.message : String(error);
-                        vscode.window.showErrorMessage(`❌ DotShare: Failed to process authentication: ${errorMessage}`);
-                        await DotShareAuth.logout(context);
-                    }
-                } else {
-                    vscode.window.showErrorMessage('DotShare: Invalid login callback — missing token.');
-                }
-                return;
-            }
-
-            if (uri.path !== '/auth') return;
-
-            const params = new URLSearchParams(uri.query);
-            const platform = params.get('platform');
-            const accessToken = params.get('access_token');
-            const refreshToken = params.get('refresh_token');
-            const expiresIn = params.get('expires_in');
-            const expiresAt = params.get('expires_at');
-            const shouldRefreshSoon = params.get('should_refresh_soon') === 'true';
-            const warning = params.get('warning');
-
-            // X connected on DotSuite: no token comes back; posts go through DotSuite.
-            if (platform === 'x' && params.get('via') === 'dotsuite' && !accessToken) {
-                await context.globalState.update(X_VIA_KEY, 'dotsuite');
-                for (const key of ['xAccessToken', 'xRefreshToken', 'x_expires_at']) await context.secrets.delete(key);
-                await context.globalState.update('x_should_refresh_soon', undefined);
-                provider.reloadConfiguration();
-                DotShareWebView.reloadConfiguration();
-                vscode.window.showInformationMessage('DotShare: X is connected through your DotSuite account. Each post is charged to your plan\'s monthly X budget.');
-                return;
-            }
-
-            if (!platform || !accessToken) {
-                vscode.window.showErrorMessage('DotShare: Invalid auth callback — missing platform or token.');
-                return;
-            }
-
-            try {
-                switch (platform) {
-                    case 'linkedin':
-                        await context.secrets.store('linkedinToken', accessToken);
-                        break;
-                    case 'x':
-                        await TokenManager.storeToken(
-                            'x',
-                            accessToken,
-                            refreshToken ?? undefined,
-                            expiresIn ? Number(expiresIn) : undefined,
-                            expiresAt ? Number(expiresAt) : undefined,
-                            shouldRefreshSoon
-                        );
-                        if (warning === 'refresh_token_missing_reauth_required') {
-                            vscode.window.showWarningMessage(
-                                'DotShare: X refresh token was lost during rotation due to an auth server interruption. Your current session will work, but you must reconnect soon to avoid losing access.',
-                                'Reconnect Now'
-                            ).then(sel => {
-                                if (sel === 'Reconnect Now') vscode.commands.executeCommand('dotshare.openFullWebview', 'settings', { platform: 'x' });
-                            });
-                        }
-                        break;
-
-                    default:
-                        vscode.window.showErrorMessage(`DotShare: Unknown platform "${platform}"`);
-                        return;
-                }
-
-                // 🔐 Sync OAuth token to dotsuite-core so the website can show it as connected
-                try {
-                    const apiKey = await DotShareAuth.getToken(context);
-                    if (apiKey && context.globalState.get<boolean>('dotshare.cloudCredentialsConsentGiven', false)) {
-                        const syncPayload = {
-                            platform,
-                            access_token: accessToken,
-                            ...(refreshToken && { refresh_token: refreshToken }),
-                            ...(expiresIn && { expires_in: Number(expiresIn) }),
-                        };
-
-                        const syncResponse = await fetch(`${DOTSUITE_CORE_API_URL}/v1/oauth/save`, {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'Authorization': `Bearer ${apiKey}`,
-                                'X-Machine-Id': DotShareAuth.getHashedMachineId(),
-                            },
-                            body: JSON.stringify(syncPayload),
-                        });
-
-                        if (!syncResponse.ok) {
-                            Logger.warn(`[Extension] Failed to sync ${platform} token to dotsuite-core (HTTP ${syncResponse.status})`);
-                            // Don't fail the entire flow; token is stored locally
-                        } else {
-                            Logger.info(`[Extension] ✅ ${platform} token synced to dotsuite-core`);
-                        }
-                    }
-                } catch (syncError) {
-                    const errorMessage = syncError instanceof Error ? syncError.message : String(syncError);
-                    Logger.warn(`[Extension] Failed to sync ${platform} token:`, errorMessage);
-                    // Don't fail; token is stored locally
-                }
-
-                provider.reloadConfiguration();
-                DotShareWebView.reloadConfiguration();
-
-                const platformName = platform.charAt(0).toUpperCase() + platform.slice(1);
-                vscode.window.showInformationMessage(
-                    `✓ ${platformName} connected successfully!`,
-                    'Open Hub'
-                ).then(sel => {
-                    if (sel === 'Open Hub') {
-                        vscode.commands.executeCommand('workbench.view.extension.dotshare-container');
-                    }
-                });
-
-                Logger.info(`[Extension] OAuth callback: ${platform} token saved`);
-
-            } catch (error) {
-                Logger.error('[Extension] URI Handler error', error);
-                vscode.window.showErrorMessage('DotShare: Failed to save token. Please try again.');
-            }
-        }
-    });
-    context.subscriptions.push(uriHandler);
+    // ── Sign-in links from the browser (DotSuite, LinkedIn, X) ─────────────
+    context.subscriptions.push(vscode.window.registerUriHandler({
+        handleUri: uri => handleSignInLink(context, uri, {
+            refreshAccounts: () => { provider.reloadConfiguration(); DotShareWebView.reloadConfiguration(); },
+            postToSidebar: message => provider.postMessage(message),
+        }),
+    }));
 
     Logger.info('[Extension] DotShare v3.0 activated ✅');
 }

@@ -105,10 +105,8 @@ export class DotShareAuth {
         return this.API_BASE_URL;
     }
 
-    /**
-     * Store the token in secure storage.
-     */
-    public static async storeToken(context: vscode.ExtensionContext, token: string): Promise<void> {
+    /** Checks the format of a new key and undoes URL encoding. Throws when it can't be a DotSuite key. */
+    private static parseToken(token: string): string {
         // Validate token format before storing
         if (!token || typeof token !== 'string') {
             throw new Error('Invalid token: token must be a non-empty string');
@@ -123,7 +121,25 @@ export class DotShareAuth {
             throw new Error(`Invalid token format: expected ds_prod_* with length 56, got length ${decodedToken.length}`);
         }
 
-        await context.secrets.store(this.TOKEN_KEY, decodedToken);
+        return decodedToken;
+    }
+
+    /**
+     * Checks a new key with DotSuite, then saves it. A key DotSuite rejects is never saved, so
+     * the current sign-in stays. When DotSuite can't be reached the key is saved unchecked.
+     */
+    public static async signIn(context: vscode.ExtensionContext, token: string): ReturnType<typeof DotShareAuth.verifyToken> {
+        const key = this.parseToken(token);
+        const verification = await this.verifyToken(context, key);
+        if (verification.valid || verification.reason === 'server_error') await this.storeToken(context, key);
+        return verification;
+    }
+
+    /**
+     * Store the token in secure storage.
+     */
+    public static async storeToken(context: vscode.ExtensionContext, token: string): Promise<void> {
+        await context.secrets.store(this.TOKEN_KEY, this.parseToken(token));
         this.cachedTierInfo = null;
         Logger.info('[DotShareAuth] Token stored successfully.');
         // Fetch and cache tier info immediately after storing
@@ -138,7 +154,7 @@ export class DotShareAuth {
     }
 
     /**
-     * Verify if the token is valid by pinging the backend.
+     * Verify the saved token, or a new one before it is saved, by pinging the backend.
      *
      * Returns:
      *  - `{ valid: true }`                           → token accepted by backend
@@ -146,9 +162,10 @@ export class DotShareAuth {
      *  - `{ valid: false, reason: 'server_error' }`  → backend 5xx or unreachable
      */
     public static async verifyToken(
-        context: vscode.ExtensionContext
+        context: vscode.ExtensionContext,
+        candidate?: string
     ): Promise<{ valid: boolean; reason?: 'unauthorized' | 'server_error' | 'banned' }> {
-        const token = await this.getToken(context);
+        const token = candidate ?? await this.getToken(context);
         if (!token) {
             Logger.warn('[DotShareAuth] No token found for verification');
             return { valid: false, reason: 'unauthorized' };

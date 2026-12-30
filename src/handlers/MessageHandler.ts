@@ -15,6 +15,7 @@ import { DraftsService } from '../services/DraftsService';
 import { DotShareAuth } from '../services/DotShareAuth';
 import { IMAGE_TYPES, mediaKind } from '../platforms/media';
 import { SchedulerClient } from '../services/SchedulerClient';
+import { startSignIn } from '../services/SignInState';
 import { openDotSuiteLogin, openSignIn } from '../utils/editor-link';
 import axios from 'axios';
 import { openArticlePreviewLink } from '../services/PreviewLinkService';
@@ -124,9 +125,9 @@ export class MessageHandler {
                         this.sendError(`DotShare: Unknown OAuth platform "${platform}"`);
                         return;
                     }
-                    const authUrl = `${DOTSUITE_CONNECT_URL}/${platform}?scheme=${encodeURIComponent(vscode.env.uriScheme)}`;
-                    Logger.info(`[MessageHandler] DotShare: Opening OAuth for ${platform} → ${authUrl}`);
-                    await openSignIn(authUrl);
+                    const query = new URLSearchParams({ scheme: vscode.env.uriScheme, nonce: await startSignIn(this.context, platform as 'linkedin' | 'x') });
+                    Logger.info(`[MessageHandler] DotShare: Opening OAuth for ${platform}`);
+                    await openSignIn(`${DOTSUITE_CONNECT_URL}/${platform}?${query}`);
                     break;
                 }
 
@@ -293,7 +294,7 @@ export class MessageHandler {
                 }
 
                 case 'connectToDashboard': {
-                    await openDotSuiteLogin();
+                    await openDotSuiteLogin(this.context);
                     break;
                 }
 
@@ -304,8 +305,7 @@ export class MessageHandler {
                         return;
                     }
                     try {
-                        await DotShareAuth.storeToken(this.context, token);
-                        const verification = await DotShareAuth.verifyToken(this.context);
+                        const verification = await DotShareAuth.signIn(this.context, token);
                         if (verification.valid) {
                             await this.handleFetchProfile();
                             this.view.webview.postMessage({ command: 'loginResult', success: true });
@@ -314,7 +314,6 @@ export class MessageHandler {
                             await this.handleFetchProfile();
                             this.view.webview.postMessage({ command: 'loginResult', success: true, warning: 'Server unreachable — key saved, will verify later.' });
                         } else {
-                            await DotShareAuth.logout(this.context);
                             this.view.webview.postMessage({ command: 'loginResult', success: false, error: 'Invalid API key. Check it and try again.' });
                         }
                     } catch (error) {
@@ -340,7 +339,7 @@ export class MessageHandler {
                 Logger.info("[MessageHandler] No API token found, skipping profile fetch.");
                 vscode.window.showInformationMessage("Please log in to view your profile and connect your accounts.", "Log In").then(selection => {
                     if (selection === "Log In") {
-                        void openDotSuiteLogin();
+                        void openDotSuiteLogin(this.context);
                     }
                 });
                 this.view.webview.postMessage({ command: 'LOGOUT_SUCCESS' });
