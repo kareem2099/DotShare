@@ -1,3 +1,6 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { ProjectContextService } from '../ProjectContextService';
 
 describe('ProjectContextService', () => {
@@ -10,6 +13,14 @@ describe('ProjectContextService', () => {
         ['https://user:secret@github.com/owner/repo', 'https://github.com/owner/repo'],
         ['../local/repo', undefined], ['', undefined],
     ])('finds the web page of %s', (value, page) => expect(ProjectContextService.repositoryPage(value)).toBe(page));
+
+    it('takes the repository link from a README, not from inside a badge link', async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dotshare-readme-'));
+        try {
+            fs.writeFileSync(path.join(root, 'README.md'), '# Tool\n![b](https://badge.example.com/?url=https://github.com/other/badge)\nSee [the code](https://github.com/owner/tool.git).');
+            await expect(ProjectContextService.parseReadme(root)).resolves.toMatchObject({ projectName: 'Tool', repoUrl: 'https://github.com/owner/tool' });
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    });
 
     describe('extractLatestChangelogSection', () => {
         it('should correctly extract version and notes from markdown changelog', () => {

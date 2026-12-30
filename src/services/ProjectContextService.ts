@@ -369,7 +369,10 @@ export class ProjectContextService {
 
             if (!repoUrl) {
                 // The first link can be to someone else's project, so the Git remote decides when there is one.
-                const links = [...content.matchAll(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+/g)].map(match => this.repositoryPage(match[0])!);
+                // Whole links only: a badge can carry a GitHub address inside its own.
+                const links = (content.match(/https:\/\/[^\s<>"'()[\]]+/g) || [])
+                    .flatMap(link => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+/.exec(link)?.[0] ?? [])
+                    .map(link => this.repositoryPage(link)!);
                 const origin = repository && this.repositoryPage((await repository.git(['config', '--get', 'remote.origin.url'], true)).trim());
                 repoUrl = (origin ? links.find(link => link.toLowerCase() === origin.toLowerCase()) : links[0]) || '';
             }
