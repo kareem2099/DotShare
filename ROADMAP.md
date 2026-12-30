@@ -1,6 +1,6 @@
 # 🗺️ DotShare Roadmap
 
-> **Current release:** VS Code extension `v3.9.0` · `dotshare-cli` `v3.3.0` (MCP server and CLI)\
+> **Current release:** VS Code extension `v3.9.1` · `dotshare-cli` `v3.3.1` (MCP server and CLI)\
 > **Next milestone:** `v3.10.0` — Calendar & Articles\
 > **Principle:** Everything that runs on the user's machine with their own accounts stays free and open source. Paid DotSuite plans cover what runs on DotSuite servers.\
 > **Companion:** [AI Release Copilot roadmap](docs/AI_RELEASE_COPILOT_ROADMAP.md)
@@ -19,6 +19,7 @@ v3.8.5       ████████████████████  Any a
 v3.8.6       ████████████████████  Delivered: LinkedIn video, Discord from the sidebar         ✅ Done
 v3.8.7       ████████████████████  In Motion: Bluesky and sidebar video, reliable attachments   ✅ Done
 v3.9.0       ████████████████████  On Camera: YouTube, AI thumbnails, AI disclosure, OpenRouter ✅ Done
+v3.9.1       ████████████████████  Any Model: DotShare AI everywhere, safer sign-in             ✅ Done
 ──────────────────────────────────────────────────────────────────────────────────────────────────────
 v3.10.0      ░░░░░░░░░░░░░░░░░░░░  Calendar & Articles: one calendar, stored article images      ⏳ Next
 v3.11.0      ░░░░░░░░░░░░░░░░░░░░  Conversations & Video: replies, TikTok                        🔵 Planned
@@ -122,6 +123,11 @@ Rules:
 ---
 
 ## ✅ Completed
+
+### v3.9.1 — Any Model (December 2026)
+- [x] DotShare AI works with models that think before they write, on every platform: threads for Bluesky and Mastodon, YouTube titles and tags, and a length check per platform.
+- [x] Sign-in links are accepted only for a sign-in started in DotShare.
+- [x] `dotshare-agent setup` can run again after an upgrade and keeps the allowed media folders.
 
 ### v3.9.0 — On Camera (December 2026)
 - [x] YouTube uploads from the sidebar, MCP server and CLI, up to 2 GB, with playlists, thumbnails, Short or video detection, progress and Cancel.

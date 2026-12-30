@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.9.1] - 2026-12-30 — "Any Model"
+
+VS Code extension 3.9.1 and `dotshare-cli` 3.3.1. DotShare AI works with models that think before they write and on every platform, and sign-in links are accepted only when you asked for one.
+
 ### Added
 - After your third published post, DotShare asks once whether you'd like to star it on GitHub, in your language. "Later" brings it back one more time, "Don't ask again" ends it. The count stays on your computer. `dotshare-agent setup` shows the link in one line when you run it in a terminal.
 

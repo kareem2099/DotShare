@@ -2,6 +2,19 @@
 
 ---
 
+## v3.9.1 — Any Model
+
+*December 30, 2026*
+
+- **DotShare AI works with today's models.** Models that think before they write could stop with "incomplete". Now they finish, Grok's model list loads again, and Claude's shows every model.
+- **Threads for Bluesky and Mastodon**, not only X. DotShare AI also checks each platform's length and shortens a text that is too long.
+- **YouTube titles and tags** are written for you too, and what you typed yourself stays.
+- **It writes about what you're working on.** Unreleased and uncommitted changes no longer get the notes of your last version.
+- **Safer sign-in.** DotShare accepts a sign-in link only if you started that sign-in, so nobody can switch your account to theirs with a link.
+- **Upgrading keeps your setup.** Running `dotshare-agent setup` again keeps your allowed media folders.
+
+---
+
 ## v3.9.0 — On Camera
 
 *December 30, 2026*

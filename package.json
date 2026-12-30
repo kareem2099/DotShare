@@ -2,7 +2,7 @@
   "name": "dotshare",
   "displayName": "DotShare",
   "description": "Share code updates to LinkedIn, X, Bluesky, Mastodon, Telegram, Discord, Dev.to and YouTube from VS Code. AI-written posts, threads, CodeSnap images, Gists and scheduling.",
-  "version": "3.9.0",
+  "version": "3.9.1",
   "publisher": "freerave",
   "funding": [
     {

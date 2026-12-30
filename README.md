@@ -45,7 +45,7 @@ MCP server · CLI · VS Code extension · free and open source
                               └── any edit = new preview   receipts + journal (retry-safe)
 ```
 
-**Latest release:** 3.9.0, *On Camera*: YouTube uploads, thumbnails made with AI, OpenRouter, and a way to say when AI was used in a post. [What's new](WHATS_NEW.md) · [Release](https://github.com/kareem2099/DotShare/releases/latest)
+**Latest release:** 3.9.1, *Any Model*: DotShare AI works with models that think before they write, writes threads for Bluesky and Mastodon, and sign-in is safer. 3.9.0 brought YouTube uploads, AI thumbnails and OpenRouter. [What's new](WHATS_NEW.md) · [Release](https://github.com/kareem2099/DotShare/releases/latest)
 
 ---
 
