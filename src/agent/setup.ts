@@ -99,10 +99,15 @@ export function claudeConfigPath(environment: Record<string, string | undefined>
 }
 /** Claude Code's dotshare entry, only read here. Undefined when there is none or the file can't be read. */
 function readClaudeEntry(file: string): Record<string, unknown> | undefined {
+    let descriptor: number | undefined;
     try {
-        if (!fs.statSync(file).isFile() || fs.statSync(file).size > 64 * 1024 * 1024) return undefined;
-        return object(object(object(JSON.parse(fs.readFileSync(file, 'utf8')))?.mcpServers)?.dotshare);
+        // Check and read the same open file, so it can't be swapped in between.
+        descriptor = fs.openSync(file, 'r');
+        const stat = fs.fstatSync(descriptor);
+        if (!stat.isFile() || stat.size > 64 * 1024 * 1024) return undefined;
+        return object(object(object(JSON.parse(fs.readFileSync(descriptor, 'utf8')))?.mcpServers)?.dotshare);
     } catch { return undefined; }
+    finally { if (descriptor !== undefined) fs.closeSync(descriptor); }
 }
 /** A dotshare entry that starts DotShare from another place, such as a source checkout, npx or an older Node version. */
 function launchesDotShare(entry: Record<string, unknown>): boolean {
