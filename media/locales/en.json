@@ -119,5 +119,9 @@
   "youtubeGuide": "Step-by-step guide",
   "youtubeTerms": "By connecting, you agree to",
   "youtubeTermsLink": "YouTube's Terms of Service",
-  "youtubePrivacyLink": "DotShare's privacy policy"
+  "youtubePrivacyLink": "DotShare's privacy policy",
+  "starAsk": "You've shared {count} posts with DotShare. If it helps you, a star on GitHub helps others find it.",
+  "starYes": "⭐ Star on GitHub",
+  "starLater": "Later",
+  "starNever": "Don't ask again"
 }

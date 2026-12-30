@@ -119,5 +119,9 @@
   "youtubeGuide": "الدليل خطوة بخطوة",
   "youtubeTerms": "بالربط، أنت توافق على",
   "youtubeTermsLink": "شروط خدمة YouTube",
-  "youtubePrivacyLink": "سياسة خصوصية DotShare"
+  "youtubePrivacyLink": "سياسة خصوصية DotShare",
+  "starAsk": "عدد منشوراتك عبر DotShare حتى الآن: {count}. إن كان يفيدك، فنجمة على GitHub تساعد غيرك على العثور عليه.",
+  "starYes": "⭐ نجمة على GitHub",
+  "starLater": "لاحقًا",
+  "starNever": "لا تسألني مجددًا"
 }

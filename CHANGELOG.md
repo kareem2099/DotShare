@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- After your third published post, DotShare asks once whether you'd like to star it on GitHub, in your language. "Later" brings it back one more time, "Don't ask again" ends it. The count stays on your computer. `dotshare-agent setup` shows the link in one line when you run it in a terminal.
+
 ### Fixed
 - **Running `dotshare-agent setup --client claude` again after an upgrade works**, and keeps your allowed media folders and accounts directory. It used to stop and suggest `--replace`, which removed the folders. Setup for Cursor and Antigravity keeps them too, along with your other settings for DotShare.
 

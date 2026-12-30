@@ -7,6 +7,7 @@ import { shareToDiscord } from '../../platforms/discord';
 import { shareToX } from '../../platforms/x';
 import { uploadToYouTube } from '../../platforms/youtube';
 import { SchedulerClient } from '../../services/SchedulerClient';
+import { countPublishedPost } from '../../services/GitHubStar';
 import { PostHandler } from '../PostHandler';
 
 jest.mock('axios');
@@ -15,6 +16,7 @@ jest.mock('../../platforms/youtube', () => ({ ...jest.requireActual('../../platf
 jest.mock('../../platforms/discord', () => ({ shareToDiscord: jest.fn() }));
 jest.mock('../../services/SchedulerClient', () => ({ SchedulerClient: { schedulePost: jest.fn(), getPendingPosts: jest.fn(), uploadMediaBase64: jest.fn() } }));
 jest.mock('../../services/DotShareAuth', () => ({ DotShareAuth: { getToken: jest.fn().mockResolvedValue('session') } }));
+jest.mock('../../services/GitHubStar', () => ({ countPublishedPost: jest.fn() }));
 jest.mock('../../ui/DotShareWebView', () => ({ DotShareWebView: {} }));
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dotshare-post-handler-'));
@@ -45,6 +47,17 @@ beforeEach(() => {
         { getHistory: () => [{ id: 'post-1' }], recordShare } as never,
         { calculate: jest.fn() } as never, { discard } as never, { getDrafts: () => drafts } as never,
     );
+});
+
+describe('Star request', () => {
+    const share = { command: 'share', platforms: ['discord'], post: 'Shipped' };
+    it('counts a post only when it went out everywhere', async () => {
+        await handler.handleMessage(share);
+        expect(countPublishedPost).not.toHaveBeenCalled();
+        secrets.set('discordWebhook', 'https://discord.com/api/webhooks/1/abc');
+        await handler.handleMessage(share);
+        expect(countPublishedPost).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe('Discord', () => {
