@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { DOTSUITE_WEB_URL } from '../constants';
+import { startSignIn } from '../services/SignInState';
 import { Logger } from './Logger';
 
 /** An app as its Linux .desktop file describes it. */
@@ -83,5 +84,7 @@ export async function openSignIn(url: string): Promise<void> {
 }
 
 /** Opens the DotSuite login, which returns an API key to this editor. */
-export const openDotSuiteLogin = (): Promise<void> =>
-    openSignIn(`${DOTSUITE_WEB_URL}/en/login?intent=vscode&scheme=${encodeURIComponent(vscode.env.uriScheme)}`);
+export async function openDotSuiteLogin(context: vscode.ExtensionContext): Promise<void> {
+    const query = new URLSearchParams({ intent: 'vscode', scheme: vscode.env.uriScheme, nonce: await startSignIn(context, 'dotsuite') });
+    await openSignIn(`${DOTSUITE_WEB_URL}/en/login?${query}`);
+}

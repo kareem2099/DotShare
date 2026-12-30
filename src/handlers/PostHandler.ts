@@ -921,7 +921,7 @@ export class PostHandler {
             });
 
             // Open the DotSuite web app login page with VS Code intent
-            await openDotSuiteLogin();
+            await openDotSuiteLogin(this.context);
 
             // Note: Scheduling will resume after the user logs in and the extension URI handler catches the token
             return;
@@ -970,7 +970,7 @@ export class PostHandler {
                     action
                 ).then(selection => {
                     if (selection === action) {
-                        void openDotSuiteLogin();
+                        void openDotSuiteLogin(this.context);
                     }
                 });
                 // Send specific missing platforms message to webview toast
