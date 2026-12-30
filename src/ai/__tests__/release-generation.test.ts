@@ -57,7 +57,7 @@ it('repairs once using the same evidence before returning an article', async () 
 
 it('fails after one unsuccessful repair instead of accepting invalid content', async () => {
     const generate = jest.fn().mockResolvedValue(article('999 passing tests.'));
-    await expect(ReleaseGenerationService.generate(request, 'devto', generate)).rejects.toThrow('validation failed after repair');
+    await expect(ReleaseGenerationService.generate(request, 'devto', generate)).rejects.toThrow('failed validation after repair');
     expect(generate).toHaveBeenCalledTimes(2);
 });
 
@@ -116,7 +116,7 @@ it('omits only rejected blocks, preserving verified code, prose and frontmatter'
 
 it.each(['999 passing tests.', 'https://fake.example.com', 'See `src/imaginary.ts`.'])('still rejects unsupported prose after dropping code: %s', async body => {
     const generate = jest.fn().mockResolvedValue(article(`${body}\n\`\`\`python\nclass FakeVault: pass\n\`\`\``));
-    await expect(ReleaseGenerationService.generate(request, 'devto', generate)).rejects.toThrow('validation failed after repair');
+    await expect(ReleaseGenerationService.generate(request, 'devto', generate)).rejects.toThrow('failed validation after repair');
     expect(generate).toHaveBeenCalledTimes(2);
 });
 

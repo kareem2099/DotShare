@@ -3,17 +3,17 @@ import { PostData, GenerateContentOptions } from '../types';
 import { HashtagService } from '../services/HashtagService';
 import { buildProjectContext } from '../utils/contextBuilder';
 import { Logger } from '../utils/Logger';
-import { GenerationError, requireGeneratedText } from './GenerationError';
+import { AI_TIMEOUT_MS, GenerationError, requireGeneratedText } from './GenerationError';
 import { checkOpenRouterKey, openRouter } from './openrouter-api';
 
 interface Completion { choices?: { finish_reason?: string; message?: { content?: string | null }; error?: { message?: string } }[] }
 
 async function complete(apiKey: string, model: string, prompt: string, maxTokens: number): Promise<string> {
-    const data = await openRouter<Completion>('chat/completions', apiKey, 90_000, { model, messages: [{ role: 'user', content: prompt }], max_tokens: maxTokens });
+    const data = await openRouter<Completion>('chat/completions', apiKey, AI_TIMEOUT_MS, { model, messages: [{ role: 'user', content: prompt }], max_tokens: maxTokens });
     const choice = data.choices?.[0];
     if (choice?.error) throw new GenerationError(`OpenRouter: ${choice.error.message || 'the model stopped with an error.'}`);
-    if (choice?.finish_reason === 'length') throw new GenerationError('OpenRouter returned an incomplete article.', true);
-    if (choice?.finish_reason && choice.finish_reason !== 'stop') throw new GenerationError('OpenRouter did not complete the article.');
+    if (choice?.finish_reason === 'length') throw new GenerationError('OpenRouter stopped before the text was complete.', true);
+    if (choice?.finish_reason && choice.finish_reason !== 'stop') throw new GenerationError('OpenRouter did not complete the text.');
     return requireGeneratedText(choice?.message?.content);
 }
 

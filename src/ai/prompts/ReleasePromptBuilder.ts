@@ -1,4 +1,5 @@
 import { SocialPlatform } from '../../types';
+import { canThread, rendersMarkdown } from '../platform-text';
 import { ReleaseGenerationRequest, PostTone, ProjectReleaseContext } from '../../types/dotshare-ai';
 
 export class ReleasePromptBuilder {
@@ -37,7 +38,7 @@ ${linksList}
 
 - Seamlessly integrate the above link(s) into the post with an appropriate, engaging Call to Action (CTA).
 - For single posts, place links naturally towards the conclusion.
-- For Twitter/X multi-tweet threads, place the CTA link(s) in the FINAL tweet only. Do not repeat the same CTA link across multiple tweets.
+- For threads, place the CTA link(s) in the FINAL post only. Do not repeat the same CTA link across multiple posts.
 `;
         }
 
@@ -67,7 +68,7 @@ ${ctaSection}
 TARGET PLATFORM & FORMATTING RULES:
 ==================================================
 Target Platform: ${platform.toUpperCase()}
-${platformInstruction}
+${platformInstruction}${rendersMarkdown(platform) ? '' : '- Plain text only: this platform shows Markdown marks such as ** or # headings as they are.\n'}
 
 ==================================================
 TONE & WRITING STYLE:
@@ -78,12 +79,12 @@ ${toneInstruction}
 ==================================================
 URL FIDELITY & STRICT ACCURACY (HARD RULE):
 ==================================================
-- Use ONLY URLs explicitly provided in the CALL TO ACTION (CTA) & LINKS section above.
+- Use ONLY URLs explicitly provided in the CALL TO ACTION (CTA) & LINKS section above, or written by the user in USER FOCUS.
 - URLs present in the PROJECT CONTEXT (such as Repository URL) are strictly background metadata for understanding the codebase; they MUST NOT appear in the final output text or links unless they are also explicitly listed in the CALL TO ACTION (CTA) & LINKS section.
 - Copy every CTA URL verbatim without modifying, rewriting, normalizing, or shortening it.
 - NEVER invent, guess, autocomplete, rewrite, normalize, shorten, replace, or modify a URL.
 - Never infer a website or product URL from a project name, package name, repository name, username, organization, or social handle.
-- If no CTA links are provided, DO NOT include ANY URLs or placeholder URLs in the post output.
+- If neither provides a link, DO NOT include ANY URLs or placeholder URLs in the post output.
 
 ==================================================
 SINGLE-RELEASE SCOPE (STRICT HARD RULE):
@@ -100,7 +101,7 @@ ADDITIONAL CONSTRAINTS:
     platform === 'devto'
         ? 'For Dev.to, DO NOT include a trailing hashtags line (e.g. #tag1 #tag2) at the bottom of the article body. All tags must live strictly in the YAML Frontmatter header (tags: [...]) only.'
         : includeHashtags
-            ? 'Include 3-5 relevant developer hashtags at the end'
+            ? canThread(platform) ? 'Include 1-3 relevant hashtags at the end, in the final post only for a thread' : 'Include 3-5 relevant developer hashtags at the end'
             : 'DO NOT include hashtags'
 }
 - Code Snippets: ${includeCodeSnippets ? 'Optional: copy a concise, contiguous excerpt from ONE supplied implementation excerpt, naming the real file. You may dedent uniformly for display, but preserve all other characters, line order, indentation within the block and string literals. Do not add comments, ellipses, annotations or combine separate excerpts. Never invent illustrative or pseudocode implementations. If you cannot quote an exact excerpt, write supported prose without code. Setup commands, output and diagrams must also come from supplied documentation (or the explicitly selected repository/tag checkout commands).' : 'Code snippets are disabled. Do not output any fenced code blocks, including setup commands.'}
@@ -233,20 +234,19 @@ ADDITIONAL CONSTRAINTS:
      * Returns platform-specific constraints and formatting guidelines
      */
     private static getPlatformInstructions(platform: SocialPlatform, threadMode: boolean): string {
+        const thread = (max: number, urls: string) => `
+Format as a multi-post Thread (3-5 posts):
+- Clearly separate each post with the delimiter: "---TWEET---"
+- Post 1: Powerful hook announcing the release/update.
+- Middle posts: Break down specific features or learnings.
+- Final post: Conclusion and, when CTA links are provided, the CTA/link(s).
+- Do not number the posts, and do not repeat the same CTA link across multiple posts.
+- Note on URL budgeting: ${urls}
+- Ensure each separate post is strictly under ${max} characters.
+`;
         switch (platform) {
             case 'x':
-                if (threadMode) {
-                    return `
-Format as a multi-tweet Thread (3-5 tweets):
-- Clearly separate each tweet with the delimiter: "---TWEET---"
-- Tweet 1: Powerful hook announcing the release/update.
-- Middle tweets: Break down specific features or learnings.
-- Final tweet: Conclusion and, when CTA links are provided, the CTA/link(s).
-- Prefer CTAs in the final post of the thread. Do not repeat the same CTA link across multiple tweets.
-- Note on URL budgeting: URLs count as exactly 23 characters toward the post limit because X wraps URLs with t.co. Do not use literal URL string length when budgeting characters.
-- Ensure each separate tweet is strictly under 270 characters.
-`;
-                }
+                if (threadMode) return thread(270, 'URLs count as exactly 23 characters toward the post limit because X wraps URLs with t.co. Do not use literal URL string length when budgeting characters.');
                 return `
 Format as a single punchy tweet:
 - Strictly under 270 characters total (including hashtags and URLs).
@@ -264,7 +264,7 @@ Format for LinkedIn feed:
 - Conclude with an engaging question or CTA.
 - If CTA links are provided, integrate the selected link(s) naturally near the conclusion.
 - If no CTA links are provided, do not include any URL.
-- Do NOT use raw markdown headings like "# Heading" (LinkedIn does not render them).
+- Max 2800 characters in total.
 `;
 
             case 'devto':
@@ -297,21 +297,22 @@ Article structure (adapt headings naturally to the release; do not mechanically 
 `;
 
             case 'bluesky':
+                if (threadMode) return thread(290, 'URLs consume their actual textual length. Never shorten or corrupt URLs.');
                 return `
 Format for BlueSky:
 - Max 290 characters total.
 - Engaging, tech-community focused tone.
-- Include 2-3 relevant tags.
 - Note on URL budgeting: URLs consume their actual textual length. Account for full URL length when staying within the 290-character limit. If multiple CTA links cannot fit naturally, prioritize keeping valid post length rather than corrupting or shortening URLs.
 `;
 
             case 'mastodon':
+                if (threadMode) return thread(480, 'every URL counts as 23 characters regardless of its length. Never shorten or corrupt URLs.');
                 return `
 Format for Mastodon:
 - Max 480 characters total.
 - Plain text only; Mastodon does not render Markdown.
 - Engaging, open-source and tech-community focused tone.
-- Include 2-3 relevant CamelCase hashtags.
+- Write any hashtags in CamelCase.
 - Note on URL budgeting: every URL counts as 23 characters regardless of its length. Never shorten or corrupt URLs.
 `;
 
@@ -321,23 +322,32 @@ Format for Discord Announcements channel:
 - Use Discord Markdown (**bold**, __underline__, > blockquotes, \`inline code\`).
 - Include organized sections: 📢 **Announcement**, ✨ **Features**, 🐛 **Bug Fixes**.
 - Include a 🔗 **Links** section only when CTA links were explicitly provided.
+- Max 1900 characters in total.
 `;
 
             case 'youtube':
                 return `
-Format for a YouTube video description:
-- Plain text only, no Markdown, and never use the characters < or >.
-- Put what the video shows in the first two lines; the rest is hidden until opened.
+Write a YouTube video's title, tags and description. Start strictly with this header, then the description:
+
+---
+title: <What the viewer gets, specific and natural, ideally under 70 characters and never over 100>
+tags: <5-10 search terms separated by commas, without #, e.g. vscode extension, typescript, developer tools>
+---
+
+- Plain text only, no Markdown, and never use the characters < or > anywhere.
+- The title and tags belong only in the header. Do not repeat the title as the description's first line.
+- Put what the video shows in the description's first two lines; the rest is hidden until opened.
 - Then a short list of what is covered, and links only when CTA links were explicitly provided.
-- Max 1500 characters.
+- Max 1500 characters for the description.
 `;
 
             case 'telegram':
                 return `
 Format for Telegram Channel / Group:
-- Use clean formatting with bold headers (e.g. 🚀 **Release vX.X.X**).
+- Start with a short title line (e.g. 🚀 Release vX.X.X).
 - List changes in clear bullet points.
 - Include direct links only when CTA links were explicitly provided.
+- Max 3000 characters in total.
 `;
 
             default:

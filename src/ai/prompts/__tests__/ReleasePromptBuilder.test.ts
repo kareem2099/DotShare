@@ -66,7 +66,7 @@ describe('ReleasePromptBuilder', () => {
         };
 
         const threadPrompt = ReleasePromptBuilder.buildPrompt(threadReq, 'x');
-        expect(threadPrompt).toContain('Format as a multi-tweet Thread');
+        expect(threadPrompt).toContain('Format as a multi-post Thread');
         expect(threadPrompt).toContain('---TWEET---');
     });
 

@@ -25,6 +25,9 @@ import { generatePost as generateOpenRouterPost, generateCustomContent as genera
 import { generateThumbnail, getImageModels, IMAGE_PROVIDERS, isImageProvider } from '../ai/images';
 import { ProjectContextService } from '../services/ProjectContextService';
 import { ReleaseGenerationService } from '../ai/ReleaseGenerationService';
+import { readableError } from '../ai/GenerationError';
+import { canThread, threadParts } from '../ai/platform-text';
+import { youTubeFields } from '../ai/youtube-text';
 import { ReleaseGenerationRequest, GeneratedPlatformContent, ReleaseSourceType, UserCtaLink } from '../types/dotshare-ai';
 import { DotShareWebView } from '../ui/DotShareWebView';
 import { shareToLinkedIn } from '../platforms/linkedin';
@@ -367,12 +370,13 @@ export class PostHandler {
                 models,
                 selected: this.context.globalState.get<string>(`selected_${provider}_model`),
                 hasSavedKey: !!savedKey,
+                hadKey: !!apiKey,
                 requestId: message.requestId,
             });
         } catch (error: unknown) {
             const msg = error instanceof Error ? error.message : String(error);
             Logger.error('[PostHandler] Fetch AI models error', msg);
-            this.view.webview.postMessage({ command: 'aiModelsLoaded', provider, models: [], hasSavedKey: !!savedKey, requestId: message.requestId });
+            this.view.webview.postMessage({ command: 'aiModelsLoaded', provider, models: [], hasSavedKey: !!savedKey, hadKey: !!apiKey, requestId: message.requestId });
         }
     }
 
@@ -476,6 +480,12 @@ export class PostHandler {
                 includeActiveEditor: request.includeActiveEditor,
                 maxSnippets: request.tone === 'full_markdown_article' ? 8 : 6
             });
+            if (!userTopic?.trim() && !vscode.workspace.workspaceFolders?.length) {
+                throw new Error('Open your project folder first, or write what the post is about under Custom Topic.');
+            }
+            if (!userTopic?.trim() && request.context.scope === 'working_tree' && !request.context.changedFiles?.length && request.sources?.includes('git_diff')) {
+                throw new Error('There are no uncommitted changes to write about. Choose a release instead, or write a Custom Topic.');
+            }
             const generated = await ReleaseGenerationService.generate(request, platform, async (prompt, maxTokens) => {
                 const options = { model: model!, maxTokens };
                 if (provider === 'gemini') return generateGeminiCustom(apiKey!, prompt, options);
@@ -497,19 +507,19 @@ export class PostHandler {
                 rawContent: generatedText,
                 charCount: generatedText.length,
                 qualityWarnings: generated.warnings,
-                isThread: request.threadMode && platform === 'x'
             };
 
-            // Format thread parts if applicable
-            if (result.isThread && generatedText.includes('---TWEET---')) {
-                result.threadParts = generatedText
-                    .split('---TWEET---')
-                    .map(t => t.trim())
-                    .filter(Boolean);
+            if (canThread(platform)) {
+                const parts = threadParts(generatedText);
+                if (parts.length > 1) { result.isThread = true; result.threadParts = parts; }
             }
 
-            // Parse frontmatter if Dev.to article or full markdown tone
-            if (platform === 'devto' || request.tone === 'full_markdown_article') {
+            if (platform === 'youtube') {
+                const { title, tags, description } = youTubeFields(generatedText);
+                result.frontmatter = { title, tags };
+                result.rawContent = description;
+                result.charCount = description.length;
+            } else if (platform === 'devto') {
                 const fm = parseFrontMatter(generatedText);
 
                 // Sanitize tags for Dev.to: max 4 tags, lowercase alphanumeric only
@@ -549,19 +559,10 @@ export class PostHandler {
                     result.rawContent = cleanBody;
                 }
 
-                // Dev.to Post-Generation Hygiene Validator:
-                if (platform === 'devto') {
-                    // 1. Strip redundant trailing hashtags line (e.g. "**Tags:** #tag1 #tag2" or "#tag1 #tag2")
-                    result.rawContent = result.rawContent
-                        .replace(/(?:\r?\n)+[ \t]*(?:---[ \t]*)?(?:(?:\*\*|__)?tags:?(?:\*\*|__)?\s*)?(?:#[a-zA-Z0-9_-]+[ \t]*)+$/i, '')
-                        .trim();
-
-                    // 2. Clean up any accidental prompt leakage phrases
-                    result.rawContent = result.rawContent
-                        .replace(/Per the ground-truth diff summary,?\s*/gi, '')
-                        .replace(/According to the ground-truth context,?\s*/gi, '');
-                }
-
+                // Strip a trailing hashtags line ("**Tags:** #tag1 #tag2"); the tags have their own field.
+                result.rawContent = result.rawContent
+                    .replace(/(?:\r?\n)+[ \t]*(?:---[ \t]*)?(?:(?:\*\*|__)?tags:?(?:\*\*|__)?\s*)?(?:#[a-zA-Z0-9_-]+[ \t]*)+$/i, '')
+                    .trim();
                 result.charCount = result.rawContent.length;
             }
 
@@ -571,7 +572,7 @@ export class PostHandler {
             });
             this.sendSuccess(`✨ DotShare AI generated post for ${platform.toUpperCase()}!`);
         } catch (error: unknown) {
-            const msg = error instanceof Error ? error.message : String(error);
+            const msg = readableError(error instanceof Error ? error.message : String(error));
             Logger.error('[PostHandler] DotShare AI generate error', msg);
             this.sendError(`DotShare AI generation failed: ${msg}`);
         } finally {

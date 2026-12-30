@@ -3,7 +3,7 @@ import { PostData, XAIResponse, GenerateContentOptions } from '../types';
 import { HashtagService } from '../services/HashtagService';
 import { buildProjectContext } from '../utils/contextBuilder';
 import { Logger } from '../utils/Logger';
-import { GenerationError, requireGeneratedText } from './GenerationError';
+import { chatCompletion } from './chat-completions';
 
 export async function generatePost(apiKey: string, model: string): Promise<PostData | null> {
     if (!model) throw new Error('xAI model is required.');
@@ -75,29 +75,9 @@ export async function generateCustomContent(
     }
 
     try {
-        const response = await fetch('https://api.x.ai/v1/chat/completions', {
-            method: 'POST',
-            signal: AbortSignal.timeout(90_000),
-            headers: {
-                'Authorization': `Bearer ${apiKey}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                model: model,
-                messages: [{ role: 'user', content: prompt }],
-                max_tokens: options?.maxTokens || 2000
-            })
+        return await chatCompletion('xAI', 'https://api.x.ai/v1/chat/completions', apiKey, {
+            model, messages: [{ role: 'user', content: prompt }], max_tokens: options?.maxTokens || 2000
         });
-
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-        }
-
-        const data = await response.json() as XAIResponse;
-        const choice = data.choices?.[0];
-        if (choice?.finish_reason === 'length') throw new GenerationError('xai returned an incomplete article.', true);
-        if (choice?.finish_reason && choice.finish_reason !== 'stop') throw new GenerationError('xai did not complete the article.');
-        return requireGeneratedText(choice?.message?.content);
     } catch (error: unknown) {
         const errorMessage = error instanceof Error ? error.message : String(error);
         Logger.error('xAI generateCustomContent error', errorMessage);
@@ -112,6 +92,7 @@ export async function getAvailableModels(apiKey: string): Promise<string[]> {
 
     try {
         const response = await fetch('https://api.x.ai/v1/language-models', {
+            signal: AbortSignal.timeout(30_000),
             headers: {
                 'Authorization': `Bearer ${apiKey}`,
                 'Content-Type': 'application/json'
@@ -123,14 +104,14 @@ export async function getAvailableModels(apiKey: string): Promise<string[]> {
         }
 
         const data = await response.json() as {
-            data: Array<{
+            models?: Array<{
                 id: string;
                 input_modalities?: string[];
                 output_modalities?: string[];
             }>;
         };
 
-        return (data.data || [])
+        return (data.models || [])
             .filter(model => model.output_modalities?.includes('text'))
             .map(model => model.id);
     } catch (error: unknown) {

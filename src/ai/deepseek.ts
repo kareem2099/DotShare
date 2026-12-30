@@ -3,7 +3,7 @@ import { PostData, DeepSeekResponse, DeepSeekModelsResponse, GenerateContentOpti
 import { HashtagService } from '../services/HashtagService';
 import { buildProjectContext } from '../utils/contextBuilder';
 import { Logger } from '../utils/Logger';
-import { GenerationError, requireGeneratedText } from './GenerationError';
+import { chatCompletion } from './chat-completions';
 
 export async function generatePost(apiKey: string, model: string): Promise<PostData | null> {
     if (!model) throw new Error('DeepSeek model is required.');
@@ -76,30 +76,9 @@ export async function generateCustomContent(
     }
 
     try {
-        const response = await fetch('https://api.deepseek.com/chat/completions', {
-            method: 'POST',
-            signal: AbortSignal.timeout(90_000),
-            headers: {
-                'Authorization': `Bearer ${apiKey}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                model: model,
-                messages: [{ role: 'user', content: prompt }],
-                thinking: { type: 'disabled' },
-                max_tokens: options?.maxTokens || 2000
-            })
+        return await chatCompletion('DeepSeek', 'https://api.deepseek.com/chat/completions', apiKey, {
+            model, messages: [{ role: 'user', content: prompt }], thinking: { type: 'disabled' }, max_tokens: options?.maxTokens || 2000
         });
-
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-        }
-
-        const data = await response.json() as DeepSeekResponse;
-        const choice = data.choices?.[0];
-        if (choice?.finish_reason === 'length') throw new GenerationError('deepseek returned an incomplete article.', true);
-        if (choice?.finish_reason && choice.finish_reason !== 'stop') throw new GenerationError('deepseek did not complete the article.');
-        return requireGeneratedText(choice?.message?.content);
     } catch (error: unknown) {
         const errorMessage = error instanceof Error ? error.message : String(error);
         Logger.error('DeepSeek generateCustomContent error', errorMessage);
@@ -114,6 +93,7 @@ export async function getAvailableModels(apiKey: string): Promise<string[]> {
 
     try {
         const response = await fetch('https://api.deepseek.com/models', {
+            signal: AbortSignal.timeout(30_000),
             headers: {
                 'Authorization': `Bearer ${apiKey}`
             }

@@ -4,7 +4,7 @@ import { PostData, GeminiModelsResponse, GenerateContentOptions } from '../types
 import { HashtagService } from '../services/HashtagService';
 import { buildProjectContext } from '../utils/contextBuilder';
 import { Logger } from '../utils/Logger';
-import { GenerationError, requireGeneratedText } from './GenerationError';
+import { AI_TIMEOUT_MS, GenerationError, requireGeneratedText } from './GenerationError';
 
 export async function generatePost(geminiKey: string, modelName: string): Promise<PostData | null> {
     if (!modelName) throw new Error('Gemini model is required.');
@@ -12,7 +12,7 @@ export async function generatePost(geminiKey: string, modelName: string): Promis
     if (!context) return null;
 
     // v1beta serves the -latest and preview models that the model list offers; v1 doesn't.
-    const ai = new GoogleGenAI({ apiKey: geminiKey, apiVersion: 'v1beta', httpOptions: { timeout: 90_000 } });
+    const ai = new GoogleGenAI({ apiKey: geminiKey, apiVersion: 'v1beta', httpOptions: { timeout: AI_TIMEOUT_MS } });
 
     try {
         const response = await ai.models.generateContent({
@@ -65,7 +65,7 @@ export async function generateCustomContent(
         throw new Error('Gemini model is required.');
     }
 
-    const ai = new GoogleGenAI({ apiKey: geminiKey, apiVersion: 'v1beta', httpOptions: { timeout: 90_000 } });
+    const ai = new GoogleGenAI({ apiKey: geminiKey, apiVersion: 'v1beta', httpOptions: { timeout: AI_TIMEOUT_MS } });
     try {
         const response = await ai.models.generateContent({
             model,
@@ -75,8 +75,8 @@ export async function generateCustomContent(
             }
         });
         const finish = response.candidates?.[0]?.finishReason;
-        if (finish === 'MAX_TOKENS') throw new GenerationError('Gemini returned an incomplete article.', true);
-        if (finish && finish !== 'STOP') throw new GenerationError('Gemini did not complete the article.');
+        if (finish === 'MAX_TOKENS') throw new GenerationError('Gemini stopped before the text was complete.', true);
+        if (finish && finish !== 'STOP') throw new GenerationError('Gemini did not complete the text.');
         return requireGeneratedText(response.text);
     } catch (error: unknown) {
         const errorMessage = error instanceof Error ? error.message : String(error);
@@ -92,6 +92,7 @@ export async function getAvailableModels(apiKey: string): Promise<string[]> {
 
     try {
         const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', {
+            signal: AbortSignal.timeout(30_000),
             headers: {
                 'x-goog-api-key': apiKey
             }

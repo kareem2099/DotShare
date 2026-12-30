@@ -23,7 +23,7 @@ it('loads models using the saved key without returning it to the webview', async
     await f.context.globalState.update('selected_deepseek_model', 'chosen-before');
     await f.handler.handleMessage({ command: 'fetchAiModels', provider: 'deepseek', apiKey: '', requestId: 7 });
     expect(getAvailableModels).toHaveBeenCalledWith('stored-private-ai-key');
-    expect(f.messages).toContainEqual({ command: 'aiModelsLoaded', provider: 'deepseek', models: ['deepseek-chat'], selected: 'chosen-before', hasSavedKey: true, requestId: 7 });
+    expect(f.messages).toContainEqual({ command: 'aiModelsLoaded', provider: 'deepseek', models: ['deepseek-chat'], selected: 'chosen-before', hasSavedKey: true, hadKey: true, requestId: 7 });
     expect(JSON.stringify(f.messages)).not.toContain('stored-private-ai-key');
 });
 

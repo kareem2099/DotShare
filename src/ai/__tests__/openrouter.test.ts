@@ -31,7 +31,7 @@ it('writes text, and spots an unfinished, empty or failed answer', async () => {
     fetched.mockResolvedValueOnce(answer({ choices: [{ finish_reason: 'length', message: { content: 'Part' } }] }));
     await expect(generateCustomContent('key', 'prompt', options)).rejects.toMatchObject({ retryWithMoreTokens: true });
     fetched.mockResolvedValueOnce(answer({ choices: [] }));
-    await expect(generateCustomContent('key', 'prompt', options)).rejects.toThrow('no article text');
+    await expect(generateCustomContent('key', 'prompt', options)).rejects.toThrow('returned no text');
     fetched.mockResolvedValueOnce(answer({ choices: [{ finish_reason: 'error', error: { message: 'Overloaded' }, message: { content: 'Part' } }] }));
     await expect(generateCustomContent('key', 'prompt', options)).rejects.toThrow('Overloaded');
     fetched.mockResolvedValueOnce(answer({ error: { code: 502, message: 'Provider down' } }));

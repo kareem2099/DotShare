@@ -4,14 +4,14 @@ import { PostData, GenerateContentOptions } from '../types';
 import { HashtagService } from '../services/HashtagService';
 import { buildProjectContext } from '../utils/contextBuilder';
 import { Logger } from '../utils/Logger';
-import { GenerationError, requireGeneratedText } from './GenerationError';
+import { AI_TIMEOUT_MS, GenerationError, requireGeneratedText } from './GenerationError';
 
 export async function generatePost(apiKey: string, model: string): Promise<PostData | null> {
     if (!model) throw new Error('OpenAI model is required.');
     const context = await buildProjectContext();
     if (!context) return null;
 
-    const openai = new OpenAI({ apiKey, timeout: 90_000, maxRetries: 1 });
+    const openai = new OpenAI({ apiKey, timeout: AI_TIMEOUT_MS, maxRetries: 1 });
     try {
         const response = await openai.responses.create({
             model: model,
@@ -62,18 +62,19 @@ export async function generateCustomContent(
     if (!model) {
         throw new Error('OpenAI model is required.');
     }
-    const openai = new OpenAI({ apiKey, timeout: 90_000, maxRetries: 1 });
+    const openai = new OpenAI({ apiKey, timeout: AI_TIMEOUT_MS, maxRetries: 1 });
 
     try {
         const response = await openai.responses.create({
             model,
             input: prompt,
-            max_output_tokens: options?.maxTokens || 2000
+            // The oldest models refuse a larger limit.
+            max_output_tokens: Math.min(options?.maxTokens || 2000, /^gpt-(3\.5|4(-|$))/.test(model) ? 4096 : Infinity)
         });
         if (response.status === 'incomplete') {
-            throw new GenerationError('OpenAI returned an incomplete article.', response.incomplete_details?.reason === 'max_output_tokens');
+            throw new GenerationError('OpenAI stopped before the text was complete.', response.incomplete_details?.reason === 'max_output_tokens');
         }
-        if (response.status && response.status !== 'completed') throw new GenerationError('OpenAI did not complete the article.');
+        if (response.status && response.status !== 'completed') throw new GenerationError('OpenAI did not complete the text.');
         return requireGeneratedText(response.output_text);
     } catch (error: unknown) {
         const errorMessage = error instanceof Error ? error.message : String(error);
@@ -88,12 +89,12 @@ export async function getAvailableModels(apiKey: string): Promise<string[]> {
     }
 
     try {
-        const openai = new OpenAI({ apiKey, timeout: 90_000, maxRetries: 1 });
+        const openai = new OpenAI({ apiKey, timeout: 30_000, maxRetries: 1 });
         const models = await openai.models.list();
         const blocked = [
             'audio', 'realtime', 'transcribe', 'tts', 'image', 'embedding',
             'moderation', 'sora', 'whisper', 'dall-e', 'codex', 'search',
-            'deep-research', 'computer-use'
+            'deep-research', 'computer-use', 'instruct'
         ];
         return models.data
             .filter(model => {
