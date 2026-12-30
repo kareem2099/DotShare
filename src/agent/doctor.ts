@@ -8,6 +8,7 @@ import { checkAccount, CheckAccount, AccountCheck } from './account-check';
 import { ProbeMcp, probeMcp } from './mcp-probe';
 import { skillDirectory, skillSource, skillStatus } from './skill';
 import { SetupClient, SETUP_CLIENTS, JSON_CLIENTS, Installation, installation, configPath, jsonConfigPath, readClientConfig, readJsonClientConfig, mediaRoots, object, sameServer, supportedNode, launchEnvironment, configTimeout, forwardedVariables } from './setup';
+import { readTextFile } from '../utils/read-text-file';
 
 export interface Diagnostic { id: string; status: 'pass' | 'warn' | 'fail'; message: string; fix?: string; }
 export interface DoctorOptions { client?: SetupClient; config?: string; checkAccounts?: boolean; account?: string; skipMcp?: boolean; skillsDir?: string; }
@@ -30,8 +31,8 @@ export function detectClient(environment: Record<string, string | undefined>, ho
     if (fs.existsSync(configPath(undefined, environment))) return 'codex';
     const candidates: [SetupClient, string][] = [['claude', path.join(home, '.claude.json')], ['cursor', path.join(home, '.cursor', 'mcp.json')], ['antigravity', path.join(home, '.gemini', 'config', 'mcp_config.json')]];
     for (const [client, file] of candidates) {
-        try { if (fs.existsSync(file) && fs.statSync(file).size <= 16 * 1024 * 1024 && object(object(JSON.parse(fs.readFileSync(file, 'utf8')))?.mcpServers)?.dotshare) return client; }
-        catch { /* An unreadable file is reported by the client's own check. */ }
+        try { if (object(object(JSON.parse(readTextFile(file, 16 * 1024 * 1024)))?.mcpServers)?.dotshare) return client; }
+        catch { /* Missing, or unreadable, which the client's own check reports. */ }
     }
     return 'codex';
 }

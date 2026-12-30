@@ -2631,7 +2631,7 @@ function renderDrafts(drafts: DraftItem[], containerId: string, emptyId?: string
         const platforms = d.platforms?.join(', ') || 'local';
         const typeClass = d.type === 'article' ? 'article' : '';
         const isActive = d.id === activeDraftId;
-        const badge = `<span class="draft-badge ${typeClass}">${d.type}</span>${d.isRemote ? '<span class="draft-badge remote">remote</span>' : ''}${isActive ? '<span class="draft-badge" style="background:var(--accent-primary,#6c63ff);color:#fff">active</span>' : ''}`;
+        const badge = `<span class="draft-badge ${typeClass}">${escapeHtml(d.type)}</span>${d.isRemote ? '<span class="draft-badge remote">remote</span>' : ''}${isActive ? '<span class="draft-badge" style="background:var(--accent-primary,#6c63ff);color:#fff">active</span>' : ''}`;
 
         return `
             <div class="draft-card${isActive ? ' draft-card--active' : ''}" data-draft-id="${escapeHtml(d.id)}" data-type="${escapeHtml(d.type)}" data-remote="${!!d.isRemote}" data-remote-id="${escapeHtml(d.remoteId ?? '')}">

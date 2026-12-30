@@ -61,8 +61,7 @@ export class DotShareWebView {
                 const fsPath = workspaceFolders[0].uri.fsPath;
                 const mdFilePath = path.join(fsPath, `dotshare-${platformKey}.md`);
 
-                if (!fs.existsSync(mdFilePath)) {
-                    const boilerplate = `---
+                const boilerplate = `---
 title: add ur title
 tags: [add, tags, max, 4]
 published: false
@@ -70,8 +69,9 @@ description: add ur description
 ---
 Start writing your article here...
 `;
-                    fs.writeFileSync(mdFilePath, boilerplate, 'utf8');
-                }
+                // 'wx' never writes over an article that is already there.
+                try { fs.writeFileSync(mdFilePath, boilerplate, { encoding: 'utf8', flag: 'wx' }); }
+                catch (error) { if ((error as { code?: string }).code !== 'EEXIST') throw error; }
 
                 vscode.workspace.openTextDocument(mdFilePath).then(doc => {
                     // Open the markdown file in the split to the right

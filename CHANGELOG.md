@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - Updated DOMPurify, Axios and protobufjs, which had published advisories, and the other libraries.
+- Media for a thread is saved in a private temporary folder before it's sent. On a shared computer, other users could read it in the system's temp directory.
+- Settings files are checked and read in one step, and a new article file never writes over one that is already there.
 - The sign-in log no longer records the length or prefix of your DotSuite key.
 - [SECURITY.md](SECURITY.md#what-leaves-your-computer) explains exactly what cloud sync sends to DotSuite and how to delete it.
 

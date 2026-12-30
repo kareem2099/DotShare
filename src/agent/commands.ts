@@ -1,5 +1,4 @@
 import { Command } from 'commander';
-import * as fs from 'fs';
 import * as readline from 'readline';
 import axios from 'axios';
 import { AccountStore } from './accounts';
@@ -18,6 +17,7 @@ import { accountPlaylists } from './playlists';
 import { protectStorage, securityStatus } from '../security/manage';
 import { hardenHttp } from '../security/http';
 import { privateRead } from '../security/private-files';
+import { readTextFile } from '../utils/read-text-file';
 
 function parseInput(text: string): ReturnType<typeof JSON.parse> {
     try { return JSON.parse(text); }
@@ -27,8 +27,8 @@ function parseInput(text: string): ReturnType<typeof JSON.parse> {
 async function readInput(file: string, secret = false): Promise<string> {
     if (file !== '-') {
         if (secret) return privateRead(file, 2 * 1024 * 1024);
-        const info = fs.statSync(file); if (!info.isFile() || info.size > 2 * 1024 * 1024) throw new Error('Input must be a regular file no larger than 2 MiB.');
-        return fs.readFileSync(file, 'utf8');
+        try { return readTextFile(file, 2 * 1024 * 1024); }
+        catch { throw new Error('Input must be a readable, regular file no larger than 2 MiB.'); }
     }
     if (process.stdin.isTTY) throw new Error('For JSON input, pipe content to --input - or specify a file.');
     let input = '';

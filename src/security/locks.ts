@@ -27,8 +27,11 @@ function alive(pid: number): boolean {
 /** The lock's contents if its owner is gone, so it can be removed; undefined while it is held. */
 function staleContents(file: string): string | undefined {
     let raw: string; let modified: number;
-    try { modified = fs.lstatSync(file).mtimeMs; raw = fs.readFileSync(file, 'utf8'); }
-    catch { return undefined; }
+    try {
+        // The age and the contents must come from the same lock, not from one that replaced it.
+        const descriptor = fs.openSync(file, 'r');
+        try { modified = fs.fstatSync(descriptor).mtimeMs; raw = fs.readFileSync(descriptor, 'utf8'); } finally { fs.closeSync(descriptor); }
+    } catch { return undefined; }
     let owner: Partial<LockOwner> = {};
     try { owner = JSON.parse(raw) as Partial<LockOwner>; } catch { /* Not written yet, or truncated by a crash. */ }
     const age = Date.now() - (typeof owner.createdAt === 'number' ? owner.createdAt : modified);
