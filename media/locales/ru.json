@@ -119,5 +119,9 @@
   "youtubeGuide": "Пошаговое руководство",
   "youtubeTerms": "Подключаясь, вы принимаете",
   "youtubeTermsLink": "Условия использования YouTube",
-  "youtubePrivacyLink": "Политику конфиденциальности DotShare"
+  "youtubePrivacyLink": "Политику конфиденциальности DotShare",
+  "starAsk": "Публикаций через DotShare: {count}. Если он вам полезен, звезда на GitHub поможет другим его найти.",
+  "starYes": "⭐ Звезда на GitHub",
+  "starLater": "Позже",
+  "starNever": "Больше не спрашивать"
 }

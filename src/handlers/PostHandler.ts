@@ -45,6 +45,7 @@ import { openDotSuiteLogin } from '../utils/editor-link';
 import { IMAGE_TYPES, assertMedia, hasVideoExtension } from '../platforms/media';
 import { AiDisclosure, disclose, isAiDisclosure } from '../platforms/ai-disclosure';
 import { assertThumbnail, hasAngleBrackets, uploadToYouTube, YOUTUBE_PLAYLIST_TITLE_MAX, YOUTUBE_PRIVACY, YOUTUBE_TAGS_MAX, YOUTUBE_TITLE_MAX, youTubeTagsLength } from '../platforms/youtube';
+import { countPublishedPost } from '../services/GitHubStar';
 import { youTubeUploadTokens } from '../services/YouTubeAccount';
 import { validateDevTo } from '../utils/blog-validator';
 import { DraftsService } from '../services/DraftsService';
@@ -1095,6 +1096,8 @@ export class PostHandler {
             }
         }
 
+        if (blogMessage.published && successCount === platforms.length) void countPublishedPost(this.context);
+
         // blogShareComplete is fired per-platform on success (with URL).
         // Only send a status message when there are failures to report.
         if (successCount === 0 && errors.length > 0) {
@@ -1452,6 +1455,8 @@ export class PostHandler {
         if (successCount === platforms.length) {
             this.sendSuccess(`Successfully shared to all ${platforms.length} platform(s)!`);
             await this.composerDone([...(shared.media || []), ...(shared.youtube?.thumbnail ? [shared.youtube.thumbnail] : [])]);
+            // On Dev.to this path only saves a draft.
+            if (platforms.some(platform => platform !== 'devto')) void countPublishedPost(this.context);
         } else if (successCount > 0) {
             this.view.webview.postMessage({
                 command: 'status',
@@ -1562,6 +1567,7 @@ export class PostHandler {
 
             this.sendSuccess(`Thread shared to ${platformConfig.name}!`);
             await this.composerDone(posts.flatMap(post => post.mediaFilePaths || []));
+            void countPublishedPost(this.context);
 
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : String(error);

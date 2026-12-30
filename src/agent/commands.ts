@@ -167,6 +167,8 @@ export function setupAgentCommands(program: Command): void {
             process.stdout.write(result.mediaRoots.length ? `Images: ${result.mediaRoots.join(', ')}\n` : 'Images: disabled (text-only).\n');
             if (result.dryRun) process.stdout.write(`\n${result.snippet}\n`);
             process.stdout.write(`\nNext steps:\n${result.nextSteps.map(step => `- ${step}`).join('\n')}\n`);
+            // For a person at a terminal, not for scripts or agents that read this output.
+            if (process.stdout.isTTY && !result.dryRun) process.stdout.write('\nIf DotShare helps you, a star helps others find it: https://github.com/kareem2099/DotShare\n');
         }));
     program.command('doctor').description('Diagnose local setup and MCP connectivity without publishing')
         .option('--client <client>', 'codex, claude, cursor, antigravity or generic (default: the agent DotShare is set up for, else codex)')
