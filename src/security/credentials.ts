@@ -1,7 +1,7 @@
 import type * as vscode from 'vscode';
 import type { SocialPlatform, SavedApiConfiguration } from '../types';
 
-export const AI_PROVIDERS = ['gemini', 'openai', 'claude', 'xai', 'deepseek'] as const;
+export const AI_PROVIDERS = ['gemini', 'openai', 'claude', 'xai', 'deepseek', 'openrouter'] as const;
 export const PLATFORM_SECRET_KEYS: Record<SocialPlatform, readonly string[]> = {
     linkedin: ['linkedinToken'],
     telegram: ['telegramBot', 'telegramChat'],

@@ -2,6 +2,20 @@
 
 ---
 
+## v3.9.0 — On Camera
+
+*December 30, 2026*
+
+- **Upload videos to YouTube**, from VS Code, the terminal or your AI agent, up to 2 GB. Set the title, description, tags, thumbnail, playlist and who can watch. The file goes straight from your computer to YouTube, and videos are private unless you choose otherwise.
+- **Know if it's a Short before you upload.** DotShare reads the video's size and length, tells you which one YouTube will make of it, and how to get the other.
+- **Make the thumbnail with AI.** Describe it, choose a model, and see it before you share. It uses your own Gemini, OpenAI or OpenRouter key.
+- **OpenRouter.** One key for models from many companies, for writing and for thumbnails. DotShare shows what each thumbnail cost, and long model lists have a search box.
+- **Say when AI was used.** One question on every post. X, YouTube and Dev.to show their own AI label, and other platforms get a short line. Nothing is added unless you choose it.
+
+To connect YouTube you create your own free Google client once, in about 5 steps: [how to do it](docs/YOUTUBE.md#create-your-own-google-client). Google hasn't verified DotShare's own yet.
+
+---
+
 ## v3.8.7 — In Motion
 
 *December 22, 2026*
@@ -22,7 +36,7 @@
 
 - **LinkedIn videos show up as videos.** Members could see "Post cannot be displayed" instead of your video. DotShare now waits until LinkedIn has processed it, then posts.
 - **Discord works from the sidebar.** Share to your saved webhook, with images.
-- **No more scheduling that only looks like it worked.** Dev.to articles and threads can't be scheduled yet, and DotShare says so before anything is lost. Dev.to scheduling is planned for 3.9.0.
+- **No more scheduling that only looks like it worked.** Dev.to articles and threads can't be scheduled yet, and DotShare says so before anything is lost. Dev.to scheduling is planned.
 
 ---
 

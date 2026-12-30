@@ -1,6 +1,6 @@
 # Content calendar (design)
 
-Status: design, decisions made December 8, 2026; not built. DotShare 3.9 / dotshare-cli 3.3 and DotSuite Core.
+Status: design, decisions made December 8, 2026; not built. DotShare 3.10 / dotshare-cli 3.4 and DotSuite Core.
 
 One calendar in DotSuite for everything that is scheduled on every platform: posts,
 threads and articles, with their images stored by DotSuite. Agents read it through MCP

@@ -23,7 +23,8 @@ It [no longer does](https://developers.google.com/youtube/v3/revision_history).)
 If you manage several channels, Google asks which one to use. To use another channel
 later, disconnect and connect again (or add a second account in the terminal).
 
-If DotShare says it has no Google client yet, create your own below. It's free.
+DotShare has no Google client of its own yet, because Google must verify it first. Create
+your own once with the steps below. It's free.
 
 By connecting, you agree to [YouTube's Terms of Service](https://www.youtube.com/t/terms).
 [DotShare's privacy policy](https://dotsuite.dev/en/dotshare/privacy) and
@@ -102,9 +103,14 @@ of a WebM file. YouTube blocks Shorts over 1 minute that contain copyrighted mus
 ## Thumbnail
 
 Under **Thumbnail**, click **Choose image**, or **Make with AI**: describe the picture, add
-text if you want some, and choose a model. DotShare uses your own Gemini or OpenAI key from
-AI settings, sends it the video's title and description, and crops the result to 16:9, or 9:16 for a Short. Your
-provider charges your key for each image; Gemini's free tier doesn't include images. You see
+text if you want some, and choose a model. DotShare uses your own Gemini, OpenAI or OpenRouter
+key from AI settings, sends it the video's title and description, and crops the result to 16:9,
+or 9:16 for a Short. With OpenRouter, one key opens image models from many companies, such as
+Google, OpenAI, Black Forest Labs (Flux) and ByteDance (Seedream), and DotShare shows what each
+image cost. OpenRouter passes your request on to the company that runs the model you choose.
+
+Your provider charges your key for each image. Gemini's free tier doesn't include images, and
+OpenRouter needs credit unless you choose a model marked `:free`, when it has one. You see
 the thumbnail before you share. In the terminal and with an AI agent, give an image file.
 
 YouTube accepts custom thumbnails only from channels with a

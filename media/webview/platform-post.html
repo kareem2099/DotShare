@@ -507,6 +507,7 @@
           <button class="tab-btn" data-provider="claude">Claude</button>
           <button class="tab-btn" data-provider="xai">X-AI</button>
           <button class="tab-btn" data-provider="deepseek">DeepSeek</button>
+          <button class="tab-btn" data-provider="openrouter">OpenRouter</button>
         </div>
 
         <div class="ai-vault-banner">
@@ -523,7 +524,7 @@
           </div>
           <div class="input-group">
             <label for="geminiKeyModal">API Key</label>
-            <input type="password" id="geminiKeyModal" placeholder="AIzaSy..." />
+            <input type="password" id="geminiKeyModal" placeholder="Paste your Gemini API key" />
             <small class="input-help">Leave empty to use saved key, or enter a new key to update.</small>
           </div>
           <div class="input-group"><label for="geminiModel">Model</label>
@@ -592,6 +593,22 @@
           </div>
           <div class="input-group"><label for="deepseekModel">Model</label>
             <select id="deepseekModel" disabled>
+              <option value="" disabled selected>Enter API key to load models...</option>
+            </select>
+          </div>
+        </div>
+        <div id="openrouterPanel" class="provider-panel">
+          <div class="panel-header-row">
+            <h4>OpenRouter</h4>
+            <span id="openrouterKeyBadge" class="key-status-badge">Checking key...</span>
+          </div>
+          <div class="input-group">
+            <label for="openrouterKey">API Key</label>
+            <input type="password" id="openrouterKey" placeholder="sk-or-v1-..." />
+            <small class="input-help">Leave empty to use saved key, or enter a new key to update. One key for models from many companies, for writing and thumbnails.</small>
+          </div>
+          <div class="input-group"><label for="openrouterModel">Model</label>
+            <select id="openrouterModel" disabled>
               <option value="" disabled selected>Enter API key to load models...</option>
             </select>
           </div>

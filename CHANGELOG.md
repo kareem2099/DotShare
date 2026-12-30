@@ -7,13 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-30 — "On Camera"
+
+VS Code extension 3.9.0 and `dotshare-cli` 3.3.0. YouTube uploads, thumbnails made with AI, and a way to say when AI was used.
+
 ### Added
-- **YouTube**: upload a video with its title, description, tags and privacy from the sidebar, MCP server and CLI. You sign in with Google directly, and DotShare asks only for permission to upload. Add a thumbnail, and turn on playlists if you want to add videos to one or create one. Videos are private unless you choose otherwise, up to 2 GB, with progress and Cancel in VS Code. See [YouTube](docs/YOUTUBE.md).
+- **YouTube**: upload a video with its title, description, tags and privacy from the sidebar, MCP server and CLI. You sign in with Google directly, through a free Google client you create once ([steps](docs/YOUTUBE.md#create-your-own-google-client)); Google hasn't verified DotShare's own yet. DotShare asks only for permission to upload. Add a thumbnail, and turn on playlists if you want to add videos to one or create one. Videos are private unless you choose otherwise, up to 2 GB, with progress and Cancel in VS Code. See [YouTube](docs/YOUTUBE.md).
 - **Short or regular video?** Choose a video and DotShare tells you which one YouTube will make of it, from its size and length, and how to get the other. Agents and the CLI see it in the preview.
-- **AI thumbnails** in the YouTube composer, made with your own Gemini or OpenAI key. Describe the picture, add text, choose the model, and see the result before you share.
+- **AI thumbnails** in the YouTube composer, made with your own Gemini, OpenAI or OpenRouter key. Describe the picture, add text, choose the model, and see the result before you share.
+- **OpenRouter** as an AI provider, for writing posts and articles and for thumbnails. One key opens models from many companies, and DotShare shows what each thumbnail cost.
+- **Search in long model lists**, and AI settings opens on the model you chose last instead of the first one.
 - **"Was AI used in this post?"** for every platform, in the sidebar, Library, MCP server, CLI and agent skill. X, YouTube and Dev.to show their own AI label; LinkedIn, Bluesky, Mastodon, Telegram and Discord have none, so a short line is added at the end. Nothing is added unless you choose it.
 
 ### Fixed
+- Google's newer API keys are now hidden from error messages and from code sent to an AI provider, like the older ones.
 - The DotShare logo now shows on light pages, such as the VS Code Marketplace, where the white logo was invisible. The README no longer shows a "retired badge" for the Marketplace.
 
 ## [3.8.7] - 2026-12-22 — "In Motion"
@@ -58,7 +65,7 @@ VS Code extension 3.8.6 and `dotshare-cli` 3.2.6. Posts that looked sent but wer
 - **The file name of an image or video is no longer sent to LinkedIn** as its title, where it ended up in the post's public link.
 
 ### Changed
-- **Dev.to can't be scheduled until 3.9.0, and DotShare says so.** A scheduled article has no title yet, so it was accepted and then always failed. `schedule_post`, the sidebar and DotSuite now refuse it right away, and the Schedule Article button is gone. Publishing articles now is unchanged.
+- **Dev.to can't be scheduled yet, and DotShare says so.** A scheduled article has no title yet, so it was accepted and then always failed. `schedule_post`, the sidebar and DotSuite now refuse it right away, and the Schedule Article button is gone. Publishing articles now is unchanged.
 
 ## [3.8.5] - 2026-12-10 — "Any Agent"
 

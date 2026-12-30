@@ -24,7 +24,7 @@ export function rememberSecret(value: string): void {
 
 export function redactSensitiveText(text: string): string {
     text = text
-        .replace(/\b(?:sk-(?:ant-)?|xai-|AIza|gh[pousr]_|github_pat_|ds_prod_)[A-Za-z0-9_-]{8,}/g, '[REDACTED]')
+        .replace(/\b(?:sk-(?:ant-)?|xai-|AIza|AQ\.|gh[pousr]_|github_pat_|ds_prod_)[A-Za-z0-9_-]{8,}/g, '[REDACTED]')
         .replace(/\bBearer\s+[^\s"',}]+/gi, 'Bearer [REDACTED]')
         .replace(/([?&](?:token|access_token|refresh_token|client_secret|password|api_key|key|code)=)[^\s&#"']+/gi, '$1[REDACTED]')
         .replace(/(https?:\/\/api\.telegram\.org\/bot)[^/\s"'?]+/gi, '$1[REDACTED]')

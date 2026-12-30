@@ -45,7 +45,7 @@ MCP server · CLI · VS Code extension · free and open source
                               └── any edit = new preview   receipts + journal (retry-safe)
 ```
 
-**Latest release:** 3.8.7, *In Motion*: videos on Bluesky and from the VS Code sidebar, attachments that are always there when you share, and posting that works on slow connections. [What's new](WHATS_NEW.md) · [Release](https://github.com/kareem2099/DotShare/releases/latest)
+**Latest release:** 3.9.0, *On Camera*: YouTube uploads, thumbnails made with AI, OpenRouter, and a way to say when AI was used in a post. [What's new](WHATS_NEW.md) · [Release](https://github.com/kareem2099/DotShare/releases/latest)
 
 ---
 
@@ -117,7 +117,7 @@ Upgrading an existing library? Stop active publications, run `dotshare-agent sec
 ## ✨ Features
 
 ### 🤖 AI release copilot
-- Generate posts and full articles with **Google Gemini, OpenAI, Anthropic Claude, DeepSeek or xAI Grok**, using your own API key. Models are discovered live from each provider.
+- Generate posts and full articles with **Google Gemini, OpenAI, Anthropic Claude, DeepSeek, xAI Grok or OpenRouter**, using your own API key. Models are discovered live from each provider.
 - DotShare reads your **CHANGELOG, README, package manifest, Git commits and diffs** so posts describe what actually changed.
 - Five writing tones: Professional, Build in Public, Technical Deep-Dive, Quick TL;DR, and Full Markdown Article.
 - Writes in **English or Arabic**. Run **DotShare: Inspect AI Release Context** to see exactly what the AI receives.
@@ -239,7 +239,7 @@ Generate a key under [Dev.to Settings → Extensions](https://dev.to/settings/ex
 <details>
 <summary><b>▶️ YouTube</b></summary>
 
-Click **Connect with Google** on the YouTube card and choose your channel. DotShare asks only for permission to upload videos, and separately for playlists if you turn them on. Choose a thumbnail, or make one with your own Gemini or OpenAI key. If this version has no Google client yet, create a free one with the [step-by-step guide](https://github.com/kareem2099/DotShare/blob/master/docs/YOUTUBE.md).
+Click **Connect with Google** on the YouTube card and choose your channel. DotShare asks only for permission to upload videos, and separately for playlists if you turn them on. Choose a thumbnail, or make one with your own Gemini, OpenAI or OpenRouter key. Google hasn't verified DotShare's own Google client yet, so for now you create a free one once, with the [step-by-step guide](https://github.com/kareem2099/DotShare/blob/master/docs/YOUTUBE.md#create-your-own-google-client).
 
 Videos are **private** unless you choose Unlisted or Public.
 </details>
@@ -288,7 +288,7 @@ Yes. The extension is open source under Apache 2.0, and direct publishing with y
 No. You only need an account on any Mastodon instance and an access token. DotShare talks to your instance directly.
 
 **Which AI models can I use?**
-Any text model your key can access from Google Gemini, OpenAI, Anthropic Claude, DeepSeek or xAI Grok. DotShare lists them live from each provider.
+Any text model your key can access from Google Gemini, OpenAI, Anthropic Claude, DeepSeek, xAI Grok or OpenRouter, where one key opens models from many companies. DotShare lists them live from each provider.
 
 **Can I schedule posts for later?**
 Yes, with a free DotSuite account. Scheduled posts run on DotSuite servers, so your computer doesn't need to stay on.

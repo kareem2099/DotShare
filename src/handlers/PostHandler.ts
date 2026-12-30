@@ -22,6 +22,7 @@ import { generatePost as generateOpenAIPost, generateCustomContent as generateOp
 import { generatePost as generateXAIPost, generateCustomContent as generateXAICustom, getAvailableModels as getXAIModels } from '../ai/xai';
 import { generatePost as generateClaudePost, generateCustomContent as generateClaudeCustom, getAvailableModels as getClaudeModels } from '../ai/claude';
 import { generatePost as generateDeepSeekPost, generateCustomContent as generateDeepSeekCustom, getAvailableModels as getDeepSeekModels } from '../ai/deepseek';
+import { generatePost as generateOpenRouterPost, generateCustomContent as generateOpenRouterCustom, getAvailableModels as getOpenRouterModels } from '../ai/openrouter';
 import { generateThumbnail, getImageModels, IMAGE_PROVIDERS, isImageProvider } from '../ai/images';
 import { ProjectContextService } from '../services/ProjectContextService';
 import { ReleaseGenerationService } from '../ai/ReleaseGenerationService';
@@ -355,12 +356,15 @@ export class PostHandler {
                 models = await getXAIModels(apiKey);
             } else if (provider === 'deepseek') {
                 models = await getDeepSeekModels(apiKey);
+            } else if (provider === 'openrouter') {
+                models = await getOpenRouterModels(apiKey);
             }
 
             this.view.webview.postMessage({
                 command: 'aiModelsLoaded',
                 provider,
                 models,
+                selected: this.context.globalState.get<string>(`selected_${provider}_model`),
                 hasSavedKey: !!savedKey,
                 requestId: message.requestId,
             });
@@ -397,7 +401,7 @@ export class PostHandler {
             const { provider, model } = message as { provider?: unknown; model?: unknown };
             if (!isImageProvider(provider) || typeof model !== 'string' || !model) throw new Error('Choose an image model.');
             const apiKey = await this.context.secrets.get(`${provider}ApiKey`);
-            if (!apiKey) throw new Error('Add a Gemini or OpenAI key in AI Settings first.');
+            if (!apiKey) throw new Error('Add a Gemini, OpenAI or OpenRouter key in AI Settings first.');
             rememberSecret(apiKey);
             const text = (value: unknown): string => typeof value === 'string' ? value.trim() : '';
             const image = await generateThumbnail(provider, apiKey, model, { title: text(message.title), description: text(message.description), idea: text(message.idea), text: text(message.text), vertical: message.vertical === true });
@@ -429,8 +433,7 @@ export class PostHandler {
 
         // Fallback search across other providers if current provider has no key
         if (!apiKey && !selectedModel?.provider) {
-            const providers = ['gemini', 'openai', 'claude', 'xai', 'deepseek'];
-            for (const p of providers) {
+            for (const p of AI_PROVIDERS) {
                 const storedKey = await this.context.secrets.get(`${p}ApiKey`);
                 if (storedKey) {
                     provider = p;
@@ -479,6 +482,7 @@ export class PostHandler {
                 if (provider === 'claude') return generateClaudeCustom(apiKey!, prompt, options);
                 if (provider === 'xai') return generateXAICustom(apiKey!, prompt, options);
                 if (provider === 'deepseek') return generateDeepSeekCustom(apiKey!, prompt, options);
+                if (provider === 'openrouter') return generateOpenRouterCustom(apiKey!, prompt, options);
                 throw new Error('Unsupported AI provider.');
             });
             const generatedText = generated.text;
@@ -602,6 +606,7 @@ export class PostHandler {
                 else if (provider === 'xai') post = await generateXAIPost(apiKey, model);
                 else if (provider === 'claude') post = await generateClaudePost(apiKey, model);
                 else if (provider === 'deepseek') post = await generateDeepSeekPost(apiKey, model);
+                else if (provider === 'openrouter') post = await generateOpenRouterPost(apiKey, model);
                 else {
                     this.sendError('Unsupported AI provider.');
                     return;
