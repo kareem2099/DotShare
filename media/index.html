@@ -365,6 +365,37 @@
 
 
 
+                    <div class="platform-card youtube">
+                        <div class="card-header">
+                            <h3>YouTube</h3>
+                            <div class="card-actions">
+                                <button class="create-post-btn" data-platform="youtube" data-key="createPostBtn">✨
+                                    Create Post</button>
+                            </div>
+                        </div>
+                        <p data-key="youtubeDesc">Upload videos to your channel</p>
+                        <div class="oauth-connect-section" id="oauthSection_youtube">
+                            <div class="oauth-btn-row" id="oauthBtnRow_youtube">
+                                <button class="oauth-connect-btn" id="oauthConnect_youtube" data-platform="youtube" data-direct
+                                    data-key="connectWithYoutube">🔗 Connect with Google</button>
+                                <button class="oauth-connect-btn" id="oauthConnect_youtube_again" data-platform="youtube" data-direct
+                                    style="display:none;" data-key="reconnect">🔗 Reconnect</button>
+                                <button class="oauth-disconnect-btn" id="oauthDisconnect_youtube"
+                                    data-platform="youtube" style="display:none;" title="Disconnect YouTube"
+                                    data-key="disconnect">Disconnect</button>
+                            </div>
+                        </div>
+                        <p class="card-legal"><span data-key="youtubeTerms">By connecting, you agree to</span>
+                            <a href="https://www.youtube.com/t/terms" target="_blank" data-key="youtubeTermsLink">YouTube's Terms of Service</a> ·
+                            <a href="https://dotsuite.dev/en/dotshare/privacy" target="_blank" data-key="youtubePrivacyLink">DotShare's privacy policy</a></p>
+                        <details class="guidelines">
+                            <summary data-key="youtubeOwnClient">Use your own Google client</summary>
+                            <p data-key="youtubeOwnClientHelp">Create a free "Desktop app" client in Google Cloud, download its JSON file, and choose it here.</p>
+                            <button class="btn btn-secondary btn-sm" id="youtubeClientFile" type="button" data-key="youtubeChooseFile">Choose client file</button>
+                            <a href="https://github.com/kareem2099/DotShare/blob/master/docs/YOUTUBE.md" target="_blank" data-key="youtubeGuide">Step-by-step guide</a>
+                        </details>
+                    </div>
+
                     <div class="platform-card github">
                         <div class="card-header">
                             <h3>⚡ GitHub Gist</h3>

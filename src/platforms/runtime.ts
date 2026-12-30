@@ -11,5 +11,7 @@ export interface PublicationReceipt {
     uri?: string;
     /** Bluesky's content hash, needed to reply to this post when a thread is resumed. */
     cid?: string;
+    /** What didn't work after this was published, such as a YouTube thumbnail. Added after the receipt is first reported. */
+    warnings?: string[];
 }
 export type PublicationObserver = (receipt: PublicationReceipt) => void;

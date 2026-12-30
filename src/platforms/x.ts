@@ -12,6 +12,8 @@ export interface TweetData {
     text: string | string[];  // string[] = pre-split thread chunks from UI
     media?: string[];
     posts?: Array<{ text: string; media?: string[] }>;
+    /** Label the parts that have media as made with AI. */
+    aiMedia?: boolean;
     /** Thread parts an earlier attempt already posted: posting continues after them, replying to the last. */
     alreadyPosted?: PublicationReceipt[];
 }
@@ -204,6 +206,7 @@ export async function shareToX(
             // 3. Attach media IDs if they exist
             if (mediaIds.length > 0) {
                 tweetPayload.media = { media_ids: mediaIds };
+                if (tweetData.aiMedia) tweetPayload.made_with_ai = true;
             }
 
             // 4. Link tweet to the previous one

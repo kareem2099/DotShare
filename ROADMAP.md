@@ -81,7 +81,7 @@ Rules:
 > **Why:** Readers' comments led to three fixes in 3.8.3, and video is what Reels, Shorts and TikTok reward. YouTube and TikTok depend on platform app reviews, which start now.
 
 - [ ] **`COMMENT_REPLIES`** — Read replies to your posts and answer them from a preview, starting with Bluesky and Mastodon; X through DotSuite, metered like posts.
-- [ ] **`YOUTUBE`** — Upload videos and Shorts once Google verifies the app (unverified apps can only upload private videos).
+- [x] **`YOUTUBE`** — Upload videos and Shorts. Public uploads wait for Google's review of the app; until then YouTube keeps them private.
 - [ ] **`TIKTOK`** — Post through the Content Posting API once TikTok's audit passes (unaudited apps post privately).
 - [ ] **`X_VIDEO_CLOUD`** — Video for X posts that go through DotSuite.
 

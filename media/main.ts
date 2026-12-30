@@ -209,7 +209,7 @@ function disconnectOAuth(platform: string): void {
 
 // ── OAuth Button UI Sync ─────────────────────────────────────
 // Platforms that use OAuth (connect/disconnect flow)
-const OAUTH_PLATFORMS = ['linkedin', 'x', 'gist'] as const;
+const OAUTH_PLATFORMS = ['linkedin', 'x', 'youtube', 'gist'] as const;
 type OAuthPlatform = typeof OAUTH_PLATFORMS[number];
 
 function updateOAuthButtons(tokenMap: Record<string, boolean | undefined>): void {
@@ -242,7 +242,7 @@ function applyTranslations(dict: Record<string, string>): void {
 let _currentSavedApisPlatform = '';
 const PLATFORM_NAMES: Record<string, string> = {
     linkedin: 'LinkedIn', telegram: 'Telegram', x: 'X', discord: 'Discord', bluesky: 'Bluesky',
-    mastodon: 'Mastodon', devto: 'Dev.to', gist: 'GitHub Gist',
+    mastodon: 'Mastodon', devto: 'Dev.to', youtube: 'YouTube', gist: 'GitHub Gist',
 };
 
 function openSavedApisModal(platform: string): void {
@@ -364,7 +364,8 @@ async function checkAuthServerHealth(): Promise<void> {
 }
 
 function setOAuthButtonsState(): void {
-    const oauthBtns = document.querySelectorAll<HTMLButtonElement>('[id^="oauthConnect_"]');
+    // YouTube signs in with Google directly, so it works while dotsuite.dev is down.
+    const oauthBtns = document.querySelectorAll<HTMLButtonElement>('[id^="oauthConnect_"]:not([data-direct])');
     const serverStatusMsg = 'Server Under Maintenance - OAuth temporarily unavailable';
 
     oauthBtns.forEach(btn => {
@@ -434,7 +435,7 @@ function initEventListeners(): void {
     // ② OAuth connect (id pattern: oauthConnect_<platform>)
     document.querySelectorAll<HTMLElement>('[id^="oauthConnect_"]').forEach(btn => {
         btn.addEventListener('click', () => {
-            if (!authServerHealthy) {
+            if (!authServerHealthy && !btn.hasAttribute('data-direct')) {
                 showStatus('Server under maintenance. OAuth temporarily unavailable.', 'error');
                 return;
             }
@@ -442,6 +443,8 @@ function initEventListeners(): void {
             if (platform) openOAuth(platform);
         });
     });
+
+    getEl('youtubeClientFile')?.addEventListener('click', () => send({ command: 'openOAuth', platform: 'youtube', ownClient: true }));
 
     // ③ OAuth disconnect
     document.querySelectorAll<HTMLElement>('[id^="oauthDisconnect_"]').forEach(btn => {
@@ -635,7 +638,7 @@ window.addEventListener('message', (event: MessageEvent) => {
                 githubToken: 'githubToken',
             };
             Object.entries(fields).forEach(([id, key]) => renderCredentialStatus(id, !!status[key]));
-            updateOAuthButtons({ linkedin: status.linkedinToken, x: status.xAccessToken, gist: !!msg.githubConnected });
+            updateOAuthButtons({ linkedin: status.linkedinToken, x: status.xAccessToken, youtube: status.youtubeAccount, gist: !!msg.githubConnected });
 
             // Language select sync
             if (msg.language) {

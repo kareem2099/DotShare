@@ -1,6 +1,6 @@
 ---
 name: dotshare
-description: Write, preview and publish strong social posts, threads and Dev.to articles with the DotShare MCP server (dotshare-cli), and schedule them through DotSuite. Use when the user wants to share or announce something on X, Bluesky, Mastodon, LinkedIn, Telegram, Discord or Dev.to, turn notes, a changelog, a README, a commit or an article into posts for several platforms, adapt one post across platforms, check what was published or how a post is doing, or schedule or cancel a post. Covers setup, writing, the draft → preview → approval → publish workflow, comparing options, cost on X and safe recovery.
+description: Write, preview and publish strong social posts, threads, Dev.to articles and YouTube videos with the DotShare MCP server (dotshare-cli), and schedule them through DotSuite. Use when the user wants to share or announce something on X, Bluesky, Mastodon, LinkedIn, Telegram, Discord, Dev.to or YouTube, turn notes, a changelog, a README, a commit or an article into posts for several platforms, adapt one post across platforms, say that a post was made with AI, check what was published or how a post is doing, or schedule or cancel a post. Covers setup, writing, the draft → preview → approval → publish workflow, comparing options, cost on X and safe recovery.
 ---
 
 # DotShare
@@ -90,6 +90,15 @@ Before writing, read [references/writing.md](references/writing.md). In short:
 - **Keep the user's voice.** If they wrote the text, keep their wording unless they
   asked you to edit it; fix only what breaks a limit, and say what you changed.
 
+**Say what AI did, as the user states it.** Platforms increasingly ask for this. The
+`aiDisclosure` field takes `assisted` (AI helped write it), `media` (AI-made images,
+video or voice) or `generated` (AI made it). If the user hasn't said, ask once, in one
+short line, along with the preview; suggest `assisted` when you wrote the text. It's
+their statement: never choose it silently, and never drop or soften what they told
+you. DotShare uses the platform's own label where there is one and otherwise adds one
+short line at the end, so don't write that line yourself. Details:
+[references/platforms.md](references/platforms.md).
+
 ## 4. The workflow
 
 Use a saved draft for anything the user will review. It survives restarts and ties
@@ -134,7 +143,10 @@ edited, so start a new draft for a new post.
 - reply to, like or repost other people's posts, or read replies and mentions;
 - edit or delete a post after it's published;
 - make a Dev.to draft public (the user clicks Publish in the Dev.to editor);
-- post videos to X through DotSuite, or schedule threads, videos, Discord or Dev.to.
+- post videos to X through DotSuite, or schedule threads, videos, Discord, Dev.to or
+  YouTube;
+- change a YouTube video after the upload, including its privacy (the user does that in
+  YouTube Studio).
 
 ## 6. Report back
 

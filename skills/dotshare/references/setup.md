@@ -22,6 +22,7 @@ or start a new session to see new tools.
 
 ```sh
 dotshare-agent accounts connect work-linkedin --platform linkedin   # LinkedIn or X: sign in in the browser
+dotshare-agent accounts connect my-channel --platform youtube      # YouTube: sign in with Google
 dotshare-agent accounts add team-tg --platform telegram             # others: hidden prompts
 dotshare-agent doctor --check-accounts
 ```
@@ -30,6 +31,12 @@ dotshare-agent doctor --check-accounts
   themselves. When X is connected **through DotSuite** (the account's credentials are
   only `via: dotsuite`), the X token stays on DotSuite and X posts count against the
   plan's X budget (see platforms.md); `dotshare cloud login` is required.
+- YouTube signs in with Google directly. If the command says this build has no Google
+  client, the user creates a free one and adds `--google-client client.json`; the steps
+  are in https://github.com/kareem2099/DotShare/blob/master/docs/YOUTUBE.md. While that
+  Google project is in "Testing", Google ends the sign-in after 7 days: connect again, or click
+  **Publish app** under **Audience** in Google Cloud first, which stops that.
+  Playlists need a wider permission: the user adds `--playlists` to the same command.
 - `accounts add` asks, with hidden input: Mastodon `instance`, `accessToken`; Bluesky
   `identifier`, `password` (an app password); Telegram `botToken`, `chatId`; Discord
   `webhookUrl`; Dev.to `apiKey`. Everything is stored in the OS keyring.

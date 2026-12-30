@@ -14,6 +14,7 @@ installs it for you.
 | Choices buried in paragraphs | Choices side by side in a small table, with a recommendation first: thread or single post, post now or schedule, where the link goes |
 | Previews as walls of text | One summary row per account (format, length, media, cost), then the exact text |
 | Might promise what DotShare can't do | Says up front what isn't possible, such as replying to other people's posts |
+| Never mentions that AI was used | Asks once what AI did in the post, then uses the platform's own AI label or adds a short line |
 | Guesses after a timeout | Checks what went out before doing anything, and never posts twice |
 
 It also brings the details agents usually get wrong: each platform's character and

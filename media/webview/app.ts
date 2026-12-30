@@ -15,6 +15,7 @@ import { SocialPlatform } from '../../src/types';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { getPreviewWebUrl } from '../../src/utils/preview-links';
+import { AI_LINES, AiDisclosure, aiLabelMethod, disclose, isAiDisclosure } from '../../src/platforms/ai-disclosure';
 
 declare const acquireVsCodeApi: () => { postMessage(msg: unknown): void };
 
@@ -165,8 +166,31 @@ const isCurrentPlatformConnected = () => {
 // ── Max chars fallback map ────────────────────────────────────────────────────
 const MAX_CHARS_MAP: Record<string, number> = {
     x: 280, bluesky: 300, mastodon: 500, linkedin: 3000, telegram: 4096,
-    discord: 2000, devto: 100000,
+    discord: 2000, devto: 100000, youtube: 5000,
 };
+
+// ── AI disclosure ─────────────────────────────────────────────────────────────
+const PLATFORM = window.__PLATFORM_DATA__?.platform || '';
+const isYouTube = PLATFORM === 'youtube';
+const aiSelect = document.getElementById('ai-disclosure') as HTMLSelectElement | null;
+const aiDisclosure = (): AiDisclosure | undefined => isAiDisclosure(aiSelect?.value) ? aiSelect.value : undefined;
+/** The post as it will be sent, with the AI line where the platform has no label of its own. */
+// A YouTube post always carries a video, so it counts as having one before it is attached.
+const outgoing = (parts: Array<{ text: string; media?: string[] }>): Array<{ text: string }> =>
+    disclose(PLATFORM, aiDisclosure(), isYouTube ? parts.map(part => ({ ...part, media: ['video'] })) : parts).parts;
+
+function updateAiNote(hasMedia: boolean): void {
+    const note = document.getElementById('ai-disclosure-note');
+    const type = aiDisclosure();
+    if (!note) return;
+    note.hidden = !type;
+    if (!type) return;
+    const name = window.__PLATFORM_DATA__?.name || 'This platform';
+    const method = aiLabelMethod(PLATFORM, type, hasMedia || isYouTube);
+    note.textContent = method === 'label' ? `${name} will show its own AI label.`
+        : method === 'text' ? `“${AI_LINES[type]}” will be added at the end, because ${name} has no AI label for ${type === 'generated' && (PLATFORM === 'x') ? 'posts without media' : 'this'}.`
+            : 'Attach the image or video first. A post without media gets no AI note for this choice.';
+}
 
 const textarea    = get<HTMLTextAreaElement>('post-text');
 const counter     = get('char-counter');
@@ -182,7 +206,8 @@ let scheduleMode: 'social' | 'blog' | 'thread' = 'social';
 
 function updateCharCounter(): void {
     if (!textarea || !counter) return;
-    const len = textarea.value.length;
+    updateAiNote(activeMediaPaths.length > 0);
+    const len = outgoing([{ text: textarea.value, media: activeMediaPaths }])[0].text.length;
     const max = window.__PLATFORM_DATA__?.maxChars || (activeCommandPlatform && MAX_CHARS_MAP[activeCommandPlatform]) || null;
     counter.textContent = max ? `${len}/${max}` : String(len);
     counter.className = 'compose-counter';
@@ -194,16 +219,20 @@ function updateCharCounter(): void {
 
 function updateShareBtn(): void {
     if (!btnShare) return;
-    const hasText = !!textarea?.value.trim();
+    // A YouTube video needs its title, the video and the kids answer; the description is optional.
+    const hasText = isYouTube
+        ? !!get<HTMLInputElement>('youtube-title')?.value.trim() && activeMediaPaths.length === 1 && !!get<HTMLSelectElement>('youtube-kids')?.value
+            && (get<HTMLSelectElement>('youtube-playlist')?.value !== 'new' || !!get<HTMLInputElement>('youtube-new-playlist')?.value.trim())
+        : !!textarea?.value.trim();
     const max = window.__PLATFORM_DATA__?.maxChars || (activeCommandPlatform && MAX_CHARS_MAP[activeCommandPlatform]) || null;
-    const tooLong = max ? textarea!.value.length > max : false;
+    const tooLong = max ? outgoing([{ text: textarea!.value, media: activeMediaPaths }])[0].text.length > max : false;
 
     const p = activeCommandPlatform || window.__PLATFORM_DATA__?.platform;
 
     // Share Now: always available via local credentials — only gate on text content.
-    btnShare.disabled = !hasText || tooLong || pendingFiles.size > 0;
+    btnShare.disabled = !hasText || tooLong || pendingFiles.size > 0 || (isYouTube && makingThumbnail);
     btnShare.textContent = p
-        ? `🚀 Share to ${p.charAt(0).toUpperCase() + p.slice(1)}`
+        ? `🚀 Share to ${isYouTube ? 'YouTube' : p.charAt(0).toUpperCase() + p.slice(1)}`
         : '🚀 Share Now';
 
     // Schedule: requires cloud OAuth — disable with hint when not connected.
@@ -269,6 +298,8 @@ function renderAttachments(card?: HTMLElement): void {
     if (preview) preview.style.display = count ? 'block' : 'none';
     const label = get('media-count-info');
     if (label) label.textContent = attachmentLabel();
+    updateCharCounter(); // An AI note can depend on the media.
+    if (isYouTube) refreshVideoFormat();
     updateShareBtn();
     const grid = get('main-media-grid');
     if (!grid) return;
@@ -332,7 +363,8 @@ function dropPending(id: string): void {
     const file = pendingFiles.get(id);
     if (!file) return;
     pendingFiles.delete(id);
-    if (file.placeholder === COVER) { const btn = get('btn-upload-cover'); if (btn) btn.textContent = '📤 Upload'; }
+    if (file.placeholder === THUMBNAIL) setYouTubeThumbnail();
+    else if (file.placeholder === COVER) { const btn = get('btn-upload-cover'); if (btn) btn.textContent = '📤 Upload'; }
     else if (file.placeholder) replaceInArticle(`\n${file.placeholder}\n`, '');
     else renderAttachments(file.card);
 }
@@ -402,7 +434,7 @@ function enableDragAndDrop(editor: HTMLTextAreaElement | null) {
         stop(e, false);
         const dropped = Array.from(e.dataTransfer?.files ?? []);
         const images = dropped.filter(file => file.type.startsWith('image/'));
-        if (images.length < dropped.length) toast('Only images can be dropped here. Use 🎬 Video for videos.', 'warning');
+        if (images.length < dropped.length) toast('Only images can be dropped here. Use 🎬 to add videos.', 'warning');
         if (!images.length) return;
         if (editor.id !== 'blog-body') { void attachImages(images); return; }
         for (const file of images) void sendImage(placeInArticle(file.name), file, { toCloud: true });
@@ -449,16 +481,202 @@ get('btn-remove-all-media')?.addEventListener('click', () => {
     renderAttachments();
 });
 
+// ── YouTube fields ────────────────────────────────────────────────────────────
+interface YouTubeForm { title: string; tags: string[]; privacy: string; madeForKids?: boolean; thumbnail?: string; playlistId?: string; newPlaylist?: string }
+const NEW_PLAYLIST = 'new';
+const THUMBNAIL = 'YOUTUBE_THUMBNAIL';
+let youTubeThumbnail: string | undefined;
+let thumbnailVertical = false;
+let makingThumbnail = false;
+/** What the attached file is, as the extension read it. */
+interface VideoFormat { kind?: 'short' | 'video'; width?: number; height?: number; seconds?: number; missing?: boolean }
+let videoFormat: VideoFormat | undefined;
+let inspectedVideo: string | undefined;
+let thumbnailSize: { width: number; height: number } | undefined;
+const isShort = (): boolean => videoFormat?.kind === 'short';
+
+/** Asks what the attached video is whenever it changes: picked, removed, or from a draft. */
+function refreshVideoFormat(): void {
+    const video = activeMediaPaths.find(isVideoPath);
+    if (video === inspectedVideo) return;
+    inspectedVideo = video; videoFormat = undefined;
+    if (video) send('inspectVideo', { mediaPath: video });
+    renderVideoFormat();
+}
+function renderVideoFormat(): void {
+    const { kind, width = 0, height = 0, seconds, missing } = videoFormat || {};
+    const text = (id: string, value: string): void => { const el = get(id); if (el) el.textContent = value; };
+    const card = get('youtube-format'), shape = get('youtube-shape');
+    if (card) card.dataset.kind = kind || 'none';
+    if (shape) shape.style.aspectRatio = width ? `${width} / ${height}` : '16 / 9';
+    const length = seconds === undefined ? '' : `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+    text('youtube-format-title', !inspectedVideo ? 'Short or video?' : !videoFormat ? 'Checking the video…' : missing ? 'The video file is gone' : kind === 'short' ? '📱 This will be a Short' : kind ? '🎬 This will be a regular video' : 'Short or video? Check in YouTube');
+    text('youtube-format-details', [inspectedVideo && (fileInfo.get(inspectedVideo)?.name ?? baseName(inspectedVideo)), width && `${width}×${height}`, width && (width > height ? 'horizontal' : width === height ? 'square' : 'vertical'), length].filter(Boolean).join(' · '));
+    const rule = 'YouTube decides from the file: vertical or square, up to 3 minutes, becomes a Short. Anything else is a regular video.';
+    text('youtube-format-note', !videoFormat ? rule : missing ? 'Choose it again.'
+        : kind === 'short' ? `Want a regular video instead? Export it horizontal, such as 1920×1080.${(seconds || 0) > 60 ? ' YouTube blocks Shorts over 1 minute that contain copyrighted music.' : ''}`
+        : !kind ? `DotShare couldn't read ${width ? 'its length' : 'its size'}. ${rule}`
+        : width > height ? `Want a Short instead? Export it vertical, such as 1080×1920${(seconds || 0) > 180 ? ', and cut it to 3 minutes or less' : ''}.`
+        : 'It has a Short\'s shape, but it is longer than 3 minutes. Cut it to 3 minutes or less to make it a Short.');
+    text('youtube-choose-video', inspectedVideo ? 'Change video' : '🎬 Choose video');
+    renderThumbnailHint();
+}
+function renderThumbnailHint(): void {
+    const hint = get('youtube-thumbnail-hint');
+    if (!hint) return;
+    const vertical = isShort() && videoFormat!.height! > videoFormat!.width!;
+    const fits = !thumbnailSize || !videoFormat?.kind || (thumbnailSize.height > thumbnailSize.width) === vertical;
+    hint.textContent = fits ? `Best size: ${vertical ? '1080×1920 (vertical)' : '1280×720 or larger (horizontal)'}, JPEG or PNG.${isShort() ? ' For a Short, DotShare sends it after YouTube has processed the video, which can take a few minutes.' : ''}`
+        : `⚠️ This image is ${vertical ? 'horizontal, but the Short is vertical' : 'vertical, but the video is horizontal'}. YouTube may crop it or add bars. Best size: ${vertical ? '1080×1920' : '1280×720'}.`;
+}
+const showEl = (id: string, visible: boolean): void => { const el = get(id); if (el) el.style.display = visible ? '' : 'none'; };
+function youTubeFields(): YouTubeForm | undefined {
+    if (!isYouTube) return undefined;
+    const kids = get<HTMLSelectElement>('youtube-kids')?.value;
+    return {
+        title: get<HTMLInputElement>('youtube-title')?.value.trim() || '',
+        tags: (get<HTMLInputElement>('youtube-tags')?.value || '').split(',').map(tag => tag.trim()).filter(Boolean),
+        privacy: get<HTMLSelectElement>('youtube-privacy')?.value || 'private',
+        ...(kids && { madeForKids: kids === 'yes' }),
+        ...(youTubeThumbnail && { thumbnail: youTubeThumbnail }),
+        ...youTubePlaylistChoice(),
+    };
+}
+function youTubePlaylistChoice(): { playlistId?: string; newPlaylist?: string } {
+    const chosen = get<HTMLSelectElement>('youtube-playlist')?.value;
+    if (chosen !== NEW_PLAYLIST) return chosen ? { playlistId: chosen } : {};
+    const title = get<HTMLInputElement>('youtube-new-playlist')?.value.trim();
+    return title ? { newPlaylist: title } : {};
+}
+/** Selects a playlist, keeping a saved one that isn't in the list yet. */
+function choosePlaylist(id: string, newTitle = ''): void {
+    const select = get<HTMLSelectElement>('youtube-playlist');
+    if (!select) return;
+    if (newTitle && !select.querySelector(`option[value="${NEW_PLAYLIST}"]`)) select.add(new Option('New playlist…', NEW_PLAYLIST));
+    if (id && ![...select.options].some(option => option.value === id)) select.add(new Option(`Saved playlist (${id})`, id));
+    select.value = newTitle ? NEW_PLAYLIST : id;
+    const input = get<HTMLInputElement>('youtube-new-playlist'); if (input) input.value = newTitle;
+    showEl('youtube-new-playlist', select.value === NEW_PLAYLIST);
+}
+function renderPlaylists(allowed: boolean, playlists: Array<{ id: string; title: string; privacy: string; videos: number }>, error?: string): void {
+    const select = get<HTMLSelectElement>('youtube-playlist');
+    if (!select) return;
+    const chosen = youTubePlaylistChoice();
+    select.replaceChildren(new Option('None', ''), ...playlists.map(list => new Option(`${list.title} (${list.privacy}, ${list.videos} video${list.videos === 1 ? '' : 's'})`, list.id)), ...(allowed ? [new Option('New playlist…', NEW_PLAYLIST)] : []));
+    choosePlaylist(chosen.playlistId || '', chosen.newPlaylist);
+    showEl('youtube-allow-playlists', !allowed);
+    const note = get('youtube-playlist-note');
+    if (note) note.textContent = error || (allowed ? '' : 'Playlists need a wider Google permission, "Manage your YouTube account". DotShare uses it only to list your playlists, create one when you ask, and add your videos.');
+    showEl('youtube-playlist-note', !!note?.textContent);
+}
+/** `preview` is a data URL; a thumbnail from a saved draft has only its file name. */
+function setYouTubeThumbnail(path?: string, name = '', preview?: string): void {
+    youTubeThumbnail = path;
+    const image = get<HTMLImageElement>('youtube-thumbnail-image');
+    thumbnailSize = undefined;
+    if (image) {
+        image.onload = () => { thumbnailSize = { width: image.naturalWidth, height: image.naturalHeight }; renderThumbnailHint(); };
+        if (preview) image.src = preview; else image.removeAttribute('src');
+    }
+    renderThumbnailHint();
+    showEl('youtube-thumbnail-image', !!preview);
+    const label = get('youtube-thumbnail-name'); if (label) label.textContent = name;
+    showEl('youtube-thumbnail-preview', !!name);
+    showEl('youtube-thumbnail-remove', !!name);
+    updateShareBtn();
+}
+function attachYouTubeThumbnail(file: File): void {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { toast('A thumbnail must be a JPEG, PNG or WebP image.', 'warning'); return; }
+    for (const [id, pending] of pendingFiles) if (pending.placeholder === THUMBNAIL) pendingFiles.delete(id);
+    const id = crypto.randomUUID();
+    pendingFiles.set(id, { name: file.name, placeholder: THUMBNAIL });
+    setYouTubeThumbnail(undefined, `⏳ adding ${file.name}…`);
+    void sendImage(id, file);
+}
+/** Cuts a generated image to 16:9 (9:16 for a Short) around its centre; some models only make 3:2. */
+async function cropToThumbnail(base64: string, type: string, vertical: boolean): Promise<File> {
+    const img = new Image();
+    img.src = `data:${type};base64,${base64}`;
+    await img.decode();
+    const ratio = vertical ? 9 / 16 : 16 / 9;
+    const width = Math.min(img.width, img.height * ratio), height = width / ratio;
+    const canvas = document.createElement('canvas');
+    const long = Math.min(1920, Math.max(1280, Math.round(Math.max(width, height)))), short = Math.round(long * 9 / 16);
+    canvas.width = vertical ? short : long; canvas.height = vertical ? long : short;
+    canvas.getContext('2d')!.drawImage(img, (img.width - width) / 2, (img.height - height) / 2, width, height, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.95));
+    if (!blob) throw new Error('The image could not be converted');
+    return new File([blob], 'ai-thumbnail.jpg', { type: 'image/jpeg' });
+}
+function setMakingThumbnail(making: boolean, status = ''): void {
+    makingThumbnail = making;
+    const button = get<HTMLButtonElement>('youtube-ai-generate');
+    if (button) { button.disabled = making || !get<HTMLSelectElement>('youtube-ai-model')?.value; button.textContent = making ? '⏳ Generating…' : '✨ Generate'; }
+    const line = get('youtube-ai-status'); if (line) line.textContent = status;
+    updateShareBtn();
+}
+function fillYouTubeFields(fields?: Partial<YouTubeForm>): void {
+    const set = (id: string, value: string): void => { const input = get<HTMLInputElement | HTMLSelectElement>(id); if (input) input.value = value; };
+    set('youtube-title', fields?.title || ''); set('youtube-tags', fields?.tags?.join(', ') || '');
+    set('youtube-privacy', fields?.privacy || 'private');
+    set('youtube-kids', fields?.madeForKids === undefined ? '' : fields.madeForKids ? 'yes' : 'no');
+    set('youtube-ai-idea', ''); set('youtube-ai-text', '');
+    setMakingThumbnail(false); // A thumbnail still being made was for the previous video.
+    choosePlaylist(fields?.playlistId || '', fields?.newPlaylist);
+    setYouTubeThumbnail(fields?.thumbnail, fields?.thumbnail && baseName(fields.thumbnail));
+}
+if (isYouTube) {
+    const card = get('youtube-fields'); if (card) card.hidden = false;
+    for (const button of [btnMedia, btnVideo, btnCodeSnap, btnSchedule]) if (button) button.style.display = 'none';
+    if (textarea) textarea.placeholder = 'Video description (optional)…';
+    ['youtube-title', 'youtube-kids', 'youtube-new-playlist'].forEach(id => get(id)?.addEventListener('input', updateShareBtn));
+    const picker = get<HTMLInputElement>('youtube-thumbnail-file');
+    get('youtube-thumbnail-pick')?.addEventListener('click', () => picker?.click());
+    picker?.addEventListener('change', () => { if (picker.files?.[0]) attachYouTubeThumbnail(picker.files[0]); picker.value = ''; });
+    get('youtube-thumbnail-remove')?.addEventListener('click', () => {
+        for (const [id, pending] of pendingFiles) if (pending.placeholder === THUMBNAIL) pendingFiles.delete(id);
+        setYouTubeThumbnail();
+    });
+    get('youtube-thumbnail-ai')?.addEventListener('click', () => {
+        const open = get('youtube-ai-panel')?.style.display === 'none';
+        showEl('youtube-ai-panel', open);
+        get('youtube-thumbnail-ai')?.setAttribute('aria-expanded', String(open));
+        if (open) send('loadImageModels');
+    });
+    get('youtube-ai-keys')?.addEventListener('click', openModelModal);
+    get('youtube-ai-generate')?.addEventListener('click', () => {
+        const value = (id: string): string => get<HTMLInputElement>(id)?.value.trim() || '';
+        if (!value('youtube-title') && !value('youtube-ai-idea')) { toast('Write the video\'s title or what the thumbnail should show first.', 'warning'); return; }
+        const [provider, ...model] = value('youtube-ai-model').split('/');
+        thumbnailVertical = isShort() && videoFormat!.height! > videoFormat!.width!;
+        setMakingThumbnail(true, `Making a ${thumbnailVertical ? 'vertical' : 'horizontal'} thumbnail. This can take up to a minute.`);
+        send('generateThumbnail', { provider, model: model.join('/'), title: value('youtube-title'), description: textarea?.value.trim(), idea: value('youtube-ai-idea'), text: value('youtube-ai-text'), vertical: thumbnailVertical });
+    });
+    get('youtube-playlist')?.addEventListener('change', event => { showEl('youtube-new-playlist', (event.target as HTMLSelectElement).value === NEW_PLAYLIST); updateShareBtn(); });
+    get('youtube-allow-playlists')?.addEventListener('click', () => send('openOAuth', { platform: 'youtube', playlists: true }));
+    get('youtube-choose-video')?.addEventListener('click', () => { send('selectVideo'); });
+    renderVideoFormat();
+    send('loadYouTubePlaylists');
+}
+if (PLATFORM && PLATFORM !== 'gist') { const card = get('ai-disclosure-card'); if (card) card.hidden = false; }
+aiSelect?.addEventListener('change', refreshAiDisclosure);
+function refreshAiDisclosure(): void {
+    if (window.__PLATFORM_DATA__?.workspaceType === 'threads') {
+        threadPosts.forEach((_, index) => updateThreadCharCounter(index)); updateThreadShareBtn();
+    } else if (isArticle) updateAiNote(false);
+    else { updateCharCounter(); updateShareBtn(); }
+}
+
 // ── Share Button ──────────────────────────────────────────────────────────────
 btnShare?.addEventListener('click', () => {
     const text = textarea?.value.trim();
-    if (!text) { toast('Write something first', 'warning'); return; }
+    if (!text && !isYouTube) { toast('Write something first', 'warning'); return; }
     setComposerLocked(true);
     btnShare.classList.add('loading');
     btnShare.disabled = true;
     btnShare.textContent = '⏳ Sharing…';
     const platforms = activeCommandPlatform ? [activeCommandPlatform] : [];
-    const payload: Record<string, unknown> = { post: text, platforms, mediaFilePaths: activeMediaPaths };
+    const payload: Record<string, unknown> = { post: text, platforms, mediaFilePaths: activeMediaPaths, aiDisclosure: aiDisclosure(), youtube: youTubeFields() };
 
     send('share', payload);
 });
@@ -556,7 +774,8 @@ get('confirmScheduleBtn')?.addEventListener('click', () => {
             postText: activeText,
             platforms,
             scheduledTime: scheduledTime,
-            mediaFilePaths: activeMediaPaths
+            mediaFilePaths: activeMediaPaths,
+            aiDisclosure: aiDisclosure()
         });
     } else if (scheduleMode === 'thread') {
         const valid = threadPosts.filter(p => p.text.trim() || p.mediaFilePaths.length > 0);
@@ -1149,6 +1368,9 @@ function setComposerLocked(locked: boolean): void {
     if (btnMedia) btnMedia.disabled = locked;
     if (btnVideo) btnVideo.disabled = locked;
     if (fileInput) fileInput.disabled = locked;
+    if (aiSelect) aiSelect.disabled = locked;
+    document.querySelectorAll<HTMLButtonElement>('#youtube-fields button').forEach(button => { if (button.id !== 'youtube-ai-generate') button.disabled = locked; });
+    ['youtube-title', 'youtube-tags', 'youtube-privacy', 'youtube-kids', 'youtube-playlist', 'youtube-new-playlist'].forEach(id => { const el = get<HTMLInputElement | HTMLSelectElement>(id); if (el) el.disabled = locked; });
     if (btnAddThread) btnAddThread.disabled = locked;
     document.querySelectorAll<HTMLTextAreaElement>('.thread-textarea').forEach(ta => ta.disabled = locked);
     document.querySelectorAll<HTMLButtonElement>('.thread-media-btn, .thread-video-btn, .thread-remove-media, .btn-remove-thread-post').forEach(b => b.disabled = locked);
@@ -1167,6 +1389,8 @@ function resetAllComposers(): void {
     activeMediaPaths = [];
     pendingFiles.clear();
     fileInfo.clear();
+    if (aiSelect) aiSelect.value = '';
+    fillYouTubeFields();
     renderAttachments();
     setComposerLocked(false);
     setBtnLoading('btn-share', false);
@@ -1377,7 +1601,7 @@ function sendBlogShare(platform: 'devto', publishStatus: string): void {
         coverImage: get<HTMLInputElement>('blog-cover-image')?.value.trim() || undefined,
         canonicalUrl: get<HTMLInputElement>('blog-canonical-url')?.value.trim() || undefined,
         series: get<HTMLInputElement>('blog-series')?.value.trim() || undefined,
-        publishStatus, published: publishStatus === 'published',
+        publishStatus, published: publishStatus === 'published', aiDisclosure: aiDisclosure(),
     });
     toast('Publishing article…', 'info');
 }
@@ -1476,7 +1700,8 @@ get('btn-save-draft-blog-devto')?.addEventListener('click', () => {
                 description: get<HTMLTextAreaElement>('blog-description')?.value.trim(),
                 coverImage: get<HTMLInputElement>('blog-cover-image')?.value.trim(),
                 canonicalUrl: get<HTMLInputElement>('blog-canonical-url')?.value.trim(),
-                status: 'draft'
+                status: 'draft',
+                aiDisclosure: aiDisclosure()
             }
         }
     });
@@ -1492,11 +1717,14 @@ const threadPosts: Array<{ text: string; mediaFilePaths: string[] }> = [
     { text: '', mediaFilePaths: [] }
 ];
 
+/** The thread as it will be sent; the AI line goes on the last part. */
+const threadOutgoing = (): Array<{ text: string }> => outgoing(threadPosts.map(post => ({ text: post.text, media: post.mediaFilePaths })));
+
 function updateThreadCharCounter(index: number): void {
     const el = document.querySelector<HTMLElement>(`[data-thread-counter="${index}"]`);
     const ta = document.querySelector<HTMLTextAreaElement>(`[data-thread-textarea="${index}"]`);
     if (!el || !ta) return;
-    const len = ta.value.length;
+    const len = (threadOutgoing()[index]?.text ?? ta.value).length;
     const max = window.__PLATFORM_DATA__?.maxChars || 280;
     el.textContent = `${len} / ${max}`;
     el.classList.remove('warn', 'error');
@@ -1508,7 +1736,8 @@ function updateThreadShareBtn(): void {
     if (!btnShareThread) return;
     const max = window.__PLATFORM_DATA__?.maxChars || 280;
     const hasContent = threadPosts.some(p => p.text.trim() || p.mediaFilePaths.length > 0);
-    const tooLong = threadPosts.some(p => p.text.length > max);
+    const tooLong = threadOutgoing().some(p => p.text.length > max);
+    updateAiNote(threadPosts.some(p => p.mediaFilePaths.length > 0));
     
     const p = activeCommandPlatform || (window as { __AUTO_THREAD_PLATFORM__?: string }).__AUTO_THREAD_PLATFORM__;
     const connected = !p || globalConnectedPlatforms.includes(p);
@@ -1604,7 +1833,8 @@ btnShareThread?.addEventListener('click', () => {
     if (btnShareThread) { btnShareThread.classList.add('loading'); btnShareThread.disabled = true; btnShareThread.textContent = '⏳ Sharing Thread…'; }
     send('shareThread', {
         platform: activeCommandPlatform || (window as { __AUTO_THREAD_PLATFORM__?: string }).__AUTO_THREAD_PLATFORM__,
-        posts: valid.map(p => ({ text: p.text, mediaFilePaths: p.mediaFilePaths }))
+        posts: valid.map(p => ({ text: p.text, mediaFilePaths: p.mediaFilePaths })),
+        aiDisclosure: aiDisclosure()
     });
 });
 
@@ -1823,6 +2053,7 @@ window.addEventListener('message', (event: MessageEvent) => {
                 aiModelRequests[provider] = (aiModelRequests[provider] || 0) + 1;
                 renderAiKeyStatus(provider, true);
                 toast('AI model applied!', 'success');
+                if (isYouTube && get('youtube-ai-panel')?.style.display !== 'none') send('loadImageModels');
                 const modal = get('modelModal');
                 if (modal) modal.style.display = 'none';
                 break;
@@ -2004,7 +2235,7 @@ window.addEventListener('message', (event: MessageEvent) => {
                 setBtnLoading('btn-generate-ai', false);
                 setBtnLoading('btn-share', false);
                 if (btnGen) { btnGen.disabled = false; btnGen.textContent = '✨ DotShare AI'; }
-                if (btnShare) { btnShare.disabled = false; btnShare.textContent = activeCommandPlatform ? `🚀 Share to ${activeCommandPlatform.charAt(0).toUpperCase() + activeCommandPlatform.slice(1)}` : '🚀 Share Now'; }
+                updateShareBtn();
                 toast('Post updated!', 'success');
                 break;
 
@@ -2113,7 +2344,9 @@ window.addEventListener('message', (event: MessageEvent) => {
                 if (!file || !msg.mediaPath) break; // Removed while it was being added.
                 pendingFiles.delete(id);
                 const path = String(msg.mediaPath);
-                if (file.placeholder === COVER) {
+                if (file.placeholder === THUMBNAIL) {
+                    setYouTubeThumbnail(path, file.name, file.preview);
+                } else if (file.placeholder === COVER) {
                     const coverInput = get<HTMLInputElement>('blog-cover-image');
                     if (coverInput) { coverInput.value = path; coverInput.dispatchEvent(new Event('input')); }
                     const btn = get<HTMLButtonElement>('btn-upload-cover');
@@ -2131,11 +2364,47 @@ window.addEventListener('message', (event: MessageEvent) => {
                 dropPending(String(msg.uploadId || ''));
                 break;
 
+            case 'videoInspected':
+                if (msg.mediaPath !== inspectedVideo) break; // Another video was chosen meanwhile.
+                videoFormat = msg as VideoFormat;
+                renderVideoFormat();
+                break;
+
+            case 'youtubePlaylists':
+                renderPlaylists(!!msg.allowed, (msg.playlists as Parameters<typeof renderPlaylists>[1]) || [], msg.error ? String(msg.error) : undefined);
+                break;
+
+            case 'imageModelsLoaded': {
+                const select = get<HTMLSelectElement>('youtube-ai-model');
+                if (!select) break;
+                const models = (msg.models as Array<{ provider: string; model: string }>) || [];
+                const previous = select.value || String(msg.selected || '');
+                select.replaceChildren(...models.map(({ provider, model }) => new Option(`${model} (${provider === 'gemini' ? 'Google' : 'OpenAI'})`, `${provider}/${model}`)));
+                if (models.some(({ provider, model }) => `${provider}/${model}` === previous)) select.value = previous;
+                if (!models.length) select.add(new Option('No image model available', ''));
+                select.disabled = !models.length;
+                if (!makingThumbnail) setMakingThumbnail(false, models.length ? '' : !msg.hasKey ? 'Add a Gemini or OpenAI key to make thumbnails here. Other AI providers don\'t make images in DotShare yet.'
+                    : ((msg.errors as string[]) || []).join(' ') || 'Your AI keys have no image model.');
+                break;
+            }
+
+            case 'thumbnailGenerated':
+                if (!makingThumbnail) break; // The composer was cleared meanwhile.
+                void cropToThumbnail(String(msg.base64), String(msg.type), thumbnailVertical).then(file => { if (!makingThumbnail) return; setMakingThumbnail(false); attachYouTubeThumbnail(file); },
+                    () => setMakingThumbnail(false, 'The generated image could not be opened. Try again.'));
+                break;
+
+            case 'thumbnailFailed':
+                if (makingThumbnail) setMakingThumbnail(false, String(msg.error || 'The thumbnail could not be made.'));
+                break;
+
             case 'videoSelected': {
                 const path = String(msg.mediaPath || '');
                 if (!path) break;
                 const card = msg.threadIndex === undefined ? undefined
                     : document.querySelector<HTMLElement>(`.thread-post[data-thread-index="${Number(msg.threadIndex)}"]`);
+                // A YouTube post has one video, so a new one takes its place.
+                if (isYouTube) activeMediaPaths = [];
                 if (card !== null) addAttachment(path, { name: String(msg.fileName || baseName(path)), size: Number(msg.fileSize || 0) }, card);
                 break;
             }
@@ -2184,6 +2453,8 @@ window.addEventListener('message', (event: MessageEvent) => {
             case 'draftLoaded': {
                 const d = msg.draft as DraftItem | undefined;
                 if (d) {
+                    if (aiSelect) aiSelect.value = isAiDisclosure(d.data.aiDisclosure) ? d.data.aiDisclosure : '';
+                    if (isYouTube) fillYouTubeFields(d.data.youtube);
                     if (window.__PLATFORM_DATA__?.platform === 'gist') {
                         const gistFileNameInput = get<HTMLInputElement>('gistFileName');
                         const gistDescriptionInput = get<HTMLInputElement>('gistDescription');
@@ -2241,6 +2512,7 @@ window.addEventListener('message', (event: MessageEvent) => {
                             renderAttachments();
                         }
                         document.querySelector<HTMLButtonElement>('.inner-sidebar .tab-btn[data-target="view-compose"]')?.click();
+                        refreshAiDisclosure();
                         toast('Draft loaded', 'info');
                     }
                 }
@@ -2281,7 +2553,7 @@ interface DraftItem {
     platforms: string[];
     isRemote?: boolean;
     remoteId?: string;
-    data: { bodyMarkdown?: string; text?: string; status?: string; media?: string[]; posts?: Array<{ text: string; media?: string[] }> };
+    data: { bodyMarkdown?: string; text?: string; status?: string; media?: string[]; posts?: Array<{ text: string; media?: string[] }>; aiDisclosure?: string; youtube?: Partial<YouTubeForm> };
 }
 
 const THREAD_SEPARATOR = '\n\n---\n\n';
@@ -2606,7 +2878,8 @@ try {
                 text = get<HTMLTextAreaElement>('post-text')?.value || '';
             }
 
-            if (!text.trim()) {
+            const youtube = youTubeFields();
+            if (!text.trim() && !youtube?.title) {
                 toast('Cannot save an empty draft', 'warning');
                 return;
             }
@@ -2615,7 +2888,7 @@ try {
             btn.classList.add('loading');
             (btn as HTMLButtonElement).disabled = true;
 
-            let titleMatch = text.substring(0, 50).replace(/\n/g, ' ');
+            let titleMatch = (youtube?.title || text).substring(0, 50).replace(/\n/g, ' ');
             if (titleMatch.length === 50) titleMatch += '...';
 
             const draftData: {
@@ -2629,8 +2902,12 @@ try {
                 canonicalUrl?: string;
                 status?: string;
                 series?: string;
+                aiDisclosure?: string;
+                youtube?: YouTubeForm;
             } = {
                 text,
+                aiDisclosure: aiDisclosure(),
+                youtube,
                 bodyMarkdown: type === 'article' ? text : undefined
             };
 

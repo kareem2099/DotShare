@@ -1,0 +1,4 @@
+/** The page the browser shows when a sign-in returns to this computer. Pass fixed text only: it isn't escaped. */
+export const signInPage = (title: string, message: string, ok: boolean): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${title}</title>
+<style>:root{color-scheme:dark light}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;padding:16px}main{max-width:420px;text-align:center}.i{width:48px;height:48px;margin:0 auto 16px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:24px;background:${ok ? '#22c55e' : '#ef4444'}}p{opacity:.75}</style></head>
+<body><main><div class="i">${ok ? '✓' : '!'}</div><h1>${title}</h1><p>${message}</p></main></body></html>`;

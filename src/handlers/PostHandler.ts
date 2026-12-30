@@ -22,6 +22,7 @@ import { generatePost as generateOpenAIPost, generateCustomContent as generateOp
 import { generatePost as generateXAIPost, generateCustomContent as generateXAICustom, getAvailableModels as getXAIModels } from '../ai/xai';
 import { generatePost as generateClaudePost, generateCustomContent as generateClaudeCustom, getAvailableModels as getClaudeModels } from '../ai/claude';
 import { generatePost as generateDeepSeekPost, generateCustomContent as generateDeepSeekCustom, getAvailableModels as getDeepSeekModels } from '../ai/deepseek';
+import { generateThumbnail, getImageModels, IMAGE_PROVIDERS, isImageProvider } from '../ai/images';
 import { ProjectContextService } from '../services/ProjectContextService';
 import { ReleaseGenerationService } from '../ai/ReleaseGenerationService';
 import { ReleaseGenerationRequest, GeneratedPlatformContent, ReleaseSourceType, UserCtaLink } from '../types/dotshare-ai';
@@ -41,6 +42,9 @@ import { resolveThreadMedia } from '../utils/thread-media';
 import { connectionProblem, failure } from '../platforms/delivery';
 import { openDotSuiteLogin } from '../utils/editor-link';
 import { IMAGE_TYPES, assertMedia, hasVideoExtension } from '../platforms/media';
+import { AiDisclosure, disclose, isAiDisclosure } from '../platforms/ai-disclosure';
+import { assertThumbnail, hasAngleBrackets, uploadToYouTube, YOUTUBE_PLAYLIST_TITLE_MAX, YOUTUBE_PRIVACY, YOUTUBE_TAGS_MAX, YOUTUBE_TITLE_MAX, youTubeTagsLength } from '../platforms/youtube';
+import { youTubeUploadTokens } from '../services/YouTubeAccount';
 import { validateDevTo } from '../utils/blog-validator';
 import { DraftsService } from '../services/DraftsService';
 import { fetchDevToArticles, updateDevToArticle } from '../platforms/devto';
@@ -52,8 +56,11 @@ interface Message {
     [key: string]: unknown;
 }
 
+const aiDisclosure = (message: Message): AiDisclosure | undefined => isAiDisclosure(message.aiDisclosure) ? message.aiDisclosure : undefined;
+
 export class PostHandler {
     private releaseGenerationInProgress = false;
+    private thumbnailInProgress = false;
     constructor(
         private view: vscode.WebviewView,
         private context: vscode.ExtensionContext,
@@ -213,6 +220,12 @@ export class PostHandler {
                 case 'extractReleaseContext':
                     await this.handleExtractReleaseContext(message);
                     break;
+                case 'loadImageModels':
+                    await this.handleLoadImageModels();
+                    break;
+                case 'generateThumbnail':
+                    await this.handleGenerateThumbnail(message);
+                    break;
                 case 'generateReleasePost':
                     await this.handleGenerateReleasePost(message);
                     break;
@@ -356,6 +369,45 @@ export class PostHandler {
             Logger.error('[PostHandler] Fetch AI models error', msg);
             this.view.webview.postMessage({ command: 'aiModelsLoaded', provider, models: [], hasSavedKey: !!savedKey, requestId: message.requestId });
         }
+    }
+
+    /** The image models of every AI key the user saved. */
+    private async handleLoadImageModels(): Promise<void> {
+        const models: { provider: string; model: string }[] = [], errors: string[] = [];
+        let hasKey = false;
+        await Promise.all(IMAGE_PROVIDERS.map(async provider => {
+            const apiKey = await this.context.secrets.get(`${provider}ApiKey`);
+            if (!apiKey) return;
+            hasKey = true; rememberSecret(apiKey);
+            try { models.push(...(await getImageModels(provider, apiKey)).map(model => ({ provider, model }))); }
+            catch (error: unknown) { errors.push(redactSensitiveText(error instanceof Error ? error.message : String(error))); }
+        }));
+        models.sort((a, b) => IMAGE_PROVIDERS.indexOf(a.provider as typeof IMAGE_PROVIDERS[number]) - IMAGE_PROVIDERS.indexOf(b.provider as typeof IMAGE_PROVIDERS[number]));
+        this.view.webview.postMessage({ command: 'imageModelsLoaded', models, hasKey, errors, selected: this.context.globalState.get<string>('thumbnailModel') });
+    }
+
+    /** Makes one thumbnail with the user's AI key; the composer crops, shows and attaches it. */
+    private async handleGenerateThumbnail(message: Message): Promise<void> {
+        if (this.thumbnailInProgress) {
+            this.view.webview.postMessage({ command: 'thumbnailFailed', error: 'The last thumbnail is still being made. Wait a moment and try again.' });
+            return;
+        }
+        this.thumbnailInProgress = true;
+        try {
+            const { provider, model } = message as { provider?: unknown; model?: unknown };
+            if (!isImageProvider(provider) || typeof model !== 'string' || !model) throw new Error('Choose an image model.');
+            const apiKey = await this.context.secrets.get(`${provider}ApiKey`);
+            if (!apiKey) throw new Error('Add a Gemini or OpenAI key in AI Settings first.');
+            rememberSecret(apiKey);
+            const text = (value: unknown): string => typeof value === 'string' ? value.trim() : '';
+            const image = await generateThumbnail(provider, apiKey, model, { title: text(message.title), description: text(message.description), idea: text(message.idea), text: text(message.text), vertical: message.vertical === true });
+            await this.context.globalState.update('thumbnailModel', `${provider}/${model}`);
+            this.view.webview.postMessage({ command: 'thumbnailGenerated', ...image });
+        } catch (error: unknown) {
+            const reason = redactSensitiveText(error instanceof Error ? error.message : String(error));
+            Logger.error('[PostHandler] Thumbnail error', reason);
+            this.view.webview.postMessage({ command: 'thumbnailFailed', error: reason });
+        } finally { this.thumbnailInProgress = false; }
     }
 
     private async handleGenerateReleasePost(message: Message): Promise<void> {
@@ -641,12 +693,13 @@ export class PostHandler {
             return;
         }
 
-        if (!post || !post.trim()) {
+        // A YouTube video needs a title, not a description.
+        if (!post?.trim() && platforms.some(platform => platform !== 'youtube')) {
             this.sendError('Post content is required');
             return;
         }
 
-        const postData: PostData = { text: post.trim(), media: mediaFilePaths || [] };
+        const postData: PostData = { text: post?.trim() || '', media: mediaFilePaths || [], aiDisclosure: aiDisclosure(message), youtube: message.youtube as PostData['youtube'] };
         const history = this.historyService.getHistory();
 
         this.view.webview.postMessage({
@@ -843,6 +896,14 @@ export class PostHandler {
             return;
         }
 
+        // Each composer schedules for one platform.
+        const disclosed = msg.platforms.map(platform => ({ platform, ...disclose(platform, aiDisclosure(message), [{ text: msg.postText.trim(), media: msg.mediaFilePaths }]) }));
+        const labelled = disclosed.find(item => item.method === 'label');
+        if (labelled) {
+            this.sendError(`Scheduled posts can't carry ${PLATFORM_CONFIGS[labelled.platform].name}'s AI label yet, so nothing was scheduled. Share it now to keep the label.`);
+            return;
+        }
+
         // ── Auth Gate ─────────────────────────────────────────────────────────
         const token = await DotShareAuth.getToken(this.context);
         if (!token) {
@@ -882,7 +943,7 @@ export class PostHandler {
             }
             media.push(upload.url);
         }
-        const postData = { text: msg.postText.trim(), media };
+        const postData = { text: disclosed[0].parts[0].text, media };
 
         const result = await SchedulerClient.schedulePost(
             this.context,
@@ -1006,7 +1067,8 @@ export class PostHandler {
             canonicalUrl: msg.canonicalUrl,
             series: msg.series,
             publishStatus: msg.publishStatus === 'published' ? 'public' : (msg.publishStatus || 'draft'),
-            published: msg.publishStatus === 'published'
+            published: msg.publishStatus === 'published',
+            aiDisclosure: aiDisclosure(message)
         };
 
         let successCount = 0;
@@ -1113,10 +1175,10 @@ export class PostHandler {
         }
     }
 
-    private async shareToXWithUpdate(post: PostData, postId: string | undefined): Promise<void> {
+    private async shareToXWithUpdate(post: PostData, postId: string | undefined, aiMedia = false): Promise<void> {
         try {
             if (isXViaDotSuite(this.context)) {
-                const result = await publishXViaDotSuite(this.context, [{ text: post.text, media: post.media }]);
+                const result = await publishXViaDotSuite(this.context, [{ text: post.text, media: post.media }], aiMedia);
                 this.sendSuccess(`Successfully posted to X! ${formatXCharge(result)}`);
                 if (postId) this.historyService.recordShare(postId, 'x', true);
                 return;
@@ -1124,7 +1186,7 @@ export class PostHandler {
             const xAccessToken = await this.context.secrets.get('xAccessToken') || '';
             const xAccessSecret = await this.context.secrets.get('xAccessSecret') || '';
 
-            await shareToX(xAccessToken, xAccessSecret, post);
+            await shareToX(xAccessToken, xAccessSecret, { text: post.text, media: post.media, aiMedia });
 
             this.sendSuccess('Successfully posted to X!');
             if (postId) this.historyService.recordShare(postId, 'x', true);
@@ -1228,7 +1290,8 @@ export class PostHandler {
                 coverImage: msg.coverImage,
                 published: msg.published,
                 canonicalUrl: msg.canonicalUrl,
-                series: msg.series
+                series: msg.series,
+                aiDisclosure: aiDisclosure(message)
             });
 
             if (postId) this.historyService.recordShare(postId, 'devto', true, undefined, result.id.toString());
@@ -1241,6 +1304,49 @@ export class PostHandler {
     }
 
 
+
+    private async shareToYouTubeWithUpdate(post: PostData, postId: string | undefined, syntheticMedia: boolean): Promise<void> {
+        try {
+            const fields = post.youtube;
+            const title = fields?.title?.trim() || '';
+            const tags = fields?.tags || [];
+            if (!title || title.length > YOUTUBE_TITLE_MAX) throw new Error(`Give the video a title of up to ${YOUTUBE_TITLE_MAX} characters.`);
+            if (hasAngleBrackets(title + post.text)) throw new Error('YouTube titles and descriptions can\'t contain < or >.');
+            if (youTubeTagsLength(tags) > YOUTUBE_TAGS_MAX) throw new Error(`YouTube tags can have ${YOUTUBE_TAGS_MAX} characters in total.`);
+            if (typeof fields?.madeForKids !== 'boolean') throw new Error('Choose whether the video is made for kids.');
+            if (post.media?.length !== 1) throw new Error('Attach one video.');
+            if (fields.thumbnail) {
+                if (!fs.existsSync(fields.thumbnail)) throw new Error('The thumbnail file is gone. Choose it again.');
+                assertThumbnail(fields.thumbnail);
+            }
+            const newPlaylist = fields.newPlaylist?.trim();
+            if (newPlaylist && (newPlaylist.length > YOUTUBE_PLAYLIST_TITLE_MAX || hasAngleBrackets(newPlaylist))) throw new Error(`Playlist titles can have up to ${YOUTUBE_PLAYLIST_TITLE_MAX} characters, without < or >.`);
+            const privacy = YOUTUBE_PRIVACY.find(value => value === fields.privacy) || 'private';
+
+            const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'DotShare: uploading to YouTube', cancellable: true }, async (progress, cancel) => {
+                let shown = 0;
+                return uploadToYouTube(await youTubeUploadTokens(this.context), {
+                    file: post.media![0], title, description: post.text, tags, privacy, madeForKids: fields.madeForKids,
+                    notifySubscribers: fields.notifySubscribers, syntheticMedia,
+                    thumbnail: fields.thumbnail, playlistId: fields.playlistId, newPlaylist,
+                }, undefined, undefined, {
+                    cancelled: () => cancel.isCancellationRequested,
+                    progress: (sent, total) => {
+                        const percent = Math.floor(sent / total * 100);
+                        progress.report({ increment: percent - shown, message: sent < total ? `${percent}%` : 'uploaded, finishing…' });
+                        shown = percent;
+                    },
+                });
+            });
+            this.sendSuccess(`Uploaded to YouTube as ${result.privacy}: ${result.url}`);
+            if (result.warnings.length) void vscode.window.showWarningMessage(`The video is on YouTube, but: ${result.warnings.join(' ')} You can finish this in YouTube Studio.`);
+            if (postId) this.historyService.recordShare(postId, 'youtube', true);
+        } catch (error: unknown) {
+            const errorMessage = error instanceof Error ? error.message : String(error);
+            if (postId) this.historyService.recordShare(postId, 'youtube', false, errorMessage);
+            throw failure(`Error sharing to YouTube: ${errorMessage}`, error);
+        }
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Unified Share (multi-platform)
@@ -1273,6 +1379,9 @@ export class PostHandler {
                 } else {
                     post = shared;
                 }
+                const disclosed = disclose(platform, shared.aiDisclosure, [{ text: post.text, media: post.media }]);
+                post = { ...post, text: disclosed.parts[0].text };
+                const aiLabel = disclosed.method === 'label';
                 switch (platform) {
                     case 'linkedin':
                         await this.shareToLinkedInWithUpdate(post, undefined, postId);
@@ -1281,7 +1390,7 @@ export class PostHandler {
                         await this.shareToTelegramWithUpdate(post, undefined, undefined, postId);
                         break;
                     case 'x':
-                        await this.shareToXWithUpdate(post, postId);
+                        await this.shareToXWithUpdate(post, postId, aiLabel);
                         break;
 
                     case 'discord':
@@ -1299,11 +1408,15 @@ export class PostHandler {
                             post: post.text,
                             mediaFilePaths,
                             title: post.text.split('\n')[0].substring(0, 100),
-                            published: false
+                            published: false,
+                            aiDisclosure: shared.aiDisclosure
                         };
                         await this.shareToDevToWithUpdate(post, devtoMsg, postId);
                         break;
                     }
+                    case 'youtube':
+                        await this.shareToYouTubeWithUpdate(post, postId, aiLabel);
+                        break;
 
                     default:
                         Logger.info(`[PostHandler] Unknown platform: ${platform}`);
@@ -1335,7 +1448,7 @@ export class PostHandler {
 
         if (successCount === platforms.length) {
             this.sendSuccess(`Successfully shared to all ${platforms.length} platform(s)!`);
-            await this.composerDone(shared.media);
+            await this.composerDone([...(shared.media || []), ...(shared.youtube?.thumbnail ? [shared.youtube.thumbnail] : [])]);
         } else if (successCount > 0) {
             this.view.webview.postMessage({
                 command: 'status',
@@ -1352,7 +1465,7 @@ export class PostHandler {
         this.view.webview.postMessage({ command: 'shareComplete' });
         const kept = new Set(this.draftsService.getDrafts().flatMap(draft => {
             const data = draft.data as PostData;
-            return [...(data.media || []), ...(data.posts || []).flatMap(post => post.media || [])];
+            return [...(data.media || []), ...(data.posts || []).flatMap(post => post.media || []), ...(data.youtube?.thumbnail ? [data.youtube.thumbnail] : [])];
         }));
         await this.mediaService.discard(files.filter(file => !kept.has(file)));
     }
@@ -1412,14 +1525,17 @@ export class PostHandler {
                 });
             }
 
+            const disclosed = disclose(platform, aiDisclosure(message), processedPosts);
+            const thread = disclosed.parts;
+            const aiMedia = disclosed.method === 'label';
             if (platform === 'x' && isXViaDotSuite(this.context)) {
-                const result = await publishXViaDotSuite(this.context, processedPosts);
+                const result = await publishXViaDotSuite(this.context, thread, aiMedia);
                 this.sendSuccess(formatXCharge(result));
             } else if (platform === 'x') {
                 const xAccessToken = await this.context.secrets.get('xAccessToken') || '';
                 const xAccessSecret = await this.context.secrets.get('xAccessSecret') || '';
                 // Pass structured posts to x platform handler
-                await shareToX(xAccessToken, xAccessSecret, { text: '', posts: processedPosts });
+                await shareToX(xAccessToken, xAccessSecret, { text: '', posts: thread, aiMedia });
 
             } else if (platform === 'bluesky') {
                 const identifier = (await this.context.secrets.get('blueskyIdentifier') || '').trim();
@@ -1430,7 +1546,7 @@ export class PostHandler {
                     return;
                 }
 
-                await shareToBlueSky(identifier, password, { text: '', posts: processedPosts });
+                await shareToBlueSky(identifier, password, { text: '', posts: thread });
 
             } else if (platform === 'mastodon') {
                 const instance = (await this.context.secrets.get('mastodonInstance') || '').trim();
@@ -1441,7 +1557,7 @@ export class PostHandler {
                     return;
                 }
 
-                await shareToMastodon(instance, token, { text: '', posts: processedPosts });
+                await shareToMastodon(instance, token, { text: '', posts: thread });
             }
 
             this.sendSuccess(`Thread shared to ${platformConfig.name}!`);

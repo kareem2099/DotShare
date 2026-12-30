@@ -12,7 +12,9 @@ import { runDoctor, formatDoctor, DoctorOptions } from './doctor';
 import { AgentDrafts } from './drafts';
 import { AgentTemplates } from './templates';
 import { connectAccount } from './connect';
+import { parseGoogleClient, revokeYouTubeToken } from '../platforms/youtube-auth';
 import { AgentStats } from './stats';
+import { accountPlaylists } from './playlists';
 import { protectStorage, securityStatus } from '../security/manage';
 import { hardenHttp } from '../security/http';
 import { privateRead } from '../security/private-files';
@@ -189,31 +191,49 @@ export function setupAgentCommands(program: Command): void {
             if (options.input) { output({ account: store.add(parseInput(await readInput(options.input, true))) }); return; }
             const accountId = accountIdSchema.parse(id);
             const platform = platformSchema.parse(options.platform);
+            if (platform === 'youtube') throw new Error(`YouTube signs in in the browser: accounts connect ${accountId} --platform youtube`);
             const credentials: Record<string, string> = {};
             for (const field of CREDENTIAL_FIELDS[platform]) credentials[field] = await hiddenQuestion(`${field}: `);
             output({ account: store.add({ id: accountId, name: options.name || accountId, platform, credentials }) });
         }));
-    accounts.command('connect <id>').requiredOption('--platform <platform>', 'linkedin or x')
+    accounts.command('connect <id>').requiredOption('--platform <platform>', 'linkedin, x or youtube')
         .option('--name <name>', 'Display name (defaults to the ID, or the existing name)')
+        .option('--google-client <file>', 'YouTube: the client file of your own Google Cloud project')
+        .option('--playlists', 'YouTube: also allow DotShare to list your playlists and add videos to them')
+        .option('--no-playlists', 'YouTube: connect again without the playlist permission')
         .option('--no-open', 'Print the sign-in link without opening a browser')
         .option('--timeout <seconds>', 'How long to wait for the browser sign-in', '300')
-        .description('Sign in to LinkedIn or X in your browser; no token to copy. X sign-ins refresh automatically')
-        .action(command(async (id: string, options: { platform: string; name?: string; open: boolean; timeout: string }) => {
+        .description('Sign in to LinkedIn, X or YouTube in your browser; no token to copy. X and YouTube sign-ins refresh automatically')
+        .action(command(async (id: string, options: { platform: string; name?: string; open: boolean; timeout: string; googleClient?: string; playlists?: boolean }) => {
             const timeout = Number(options.timeout);
             if (!Number.isInteger(timeout) || timeout < 30 || timeout > 1800) throw new Error('timeout must be between 30 and 1800 seconds.');
+            if (options.googleClient && options.platform !== 'youtube') throw new Error('--google-client is only for YouTube.');
+            if (options.playlists !== undefined && options.platform !== 'youtube') throw new Error('--playlists is only for YouTube.');
             const result = await connectAccount(new AccountStore(), {
-                id, platform: options.platform, name: options.name, open: options.open, timeoutMs: timeout * 1000,
-                announce: url => process.stderr.write(`Sign in to continue${options.open ? ' (opening your browser)' : ''}:\n${url}\n\nWaiting for the browser... (Ctrl+C to cancel)\n`),
+                ...(options.googleClient && { googleClient: parseGoogleClient(await readInput(options.googleClient)) }),
+                id, platform: options.platform, name: options.name, open: options.open, playlists: options.playlists, timeoutMs: timeout * 1000,
+                announce: url => process.stderr.write(`${options.platform === 'youtube' ? 'By connecting, you agree to YouTube\'s Terms of Service (https://www.youtube.com/t/terms) and DotShare\'s privacy policy (https://dotsuite.dev/en/dotshare/privacy).\n\n' : ''}Sign in to continue${options.open ? ' (opening your browser)' : ''}:\n${url}\n\nWaiting for the browser... (Ctrl+C to cancel)\n`),
             });
             output({ success: true, ...result });
         }));
+    accounts.command('playlists <id>').description('List the playlists of a connected YouTube channel; read-only')
+        .action(command(async (id: string) => { output({ playlists: await accountPlaylists(new AccountStore(), id) }); }));
     accounts.command('footer <id> [text]').description('Text added to the end of every post from this account, e.g. hashtags or a signature line')
         .option('--clear', 'Remove the saved footer')
         .action(command((id: string, text: string | undefined, options: { clear?: boolean }) => {
             if (options.clear ? text !== undefined : text === undefined) throw new Error('Give the footer text, or --clear to remove it.');
             output({ account: new AccountStore().setFooter(id, options.clear ? undefined : text) });
         }));
-    accounts.command('remove <id>').action(command((id: string) => { new AccountStore().remove(id); output({ success: true }); }));
+    accounts.command('remove <id>').action(command(async (id: string) => {
+        const store = new AccountStore();
+        let youtube: string | undefined;
+        // An account whose credentials are already gone can still be removed.
+        try { if (store.list().find(account => account.id === id)?.platform === 'youtube') youtube = store.credentials(id).refreshToken; } catch { /* Nothing to end. */ }
+        store.remove(id);
+        // Removing the account here also ends its Google sign-in.
+        const ended = !youtube || await revokeYouTubeToken(youtube);
+        output({ success: true, ...(!ended && { note: 'Google could not be told. You can also remove DotShare at https://myaccount.google.com/connections.' }) });
+    }));
     program.command('preview').requiredOption('--input <file>', 'Post JSON file or - for stdin').action(command(async (options: { input: string }) => {
         const preview = await new AgentPublisher().planner.preview(parseInput(await readInput(options.input)));
         output(preview); if (!preview.valid) process.exitCode = 1;

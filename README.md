@@ -1,16 +1,16 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/kareem2099/DotShare/master/assets/icons/icon.png" alt="DotShare logo" width="96" height="96">
+<img src="https://raw.githubusercontent.com/kareem2099/DotShare/master/assets/icons/logo.png" alt="DotShare logo" width="96" height="96">
 
 # DotShare
 
-**Let AI agents draft and publish posts to X, LinkedIn, Bluesky, Mastodon, Telegram, Discord and Dev.to, only after you approve the exact preview.**
+**Let AI agents draft and publish posts to X, LinkedIn, Bluesky, Mastodon, Telegram, Discord, Dev.to and YouTube, only after you approve the exact preview.**
 
 MCP server · CLI · VS Code extension · free and open source
 
 [![CI](https://github.com/kareem2099/DotShare/actions/workflows/ci.yml/badge.svg)](https://github.com/kareem2099/DotShare/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/dotshare-cli?label=dotshare-cli&logo=npm&color=cb3837)](https://www.npmjs.com/package/dotshare-cli)
-[![VS Marketplace Version](https://img.shields.io/visual-studio-marketplace/v/freerave.dotshare?label=VS%20Marketplace&logo=visualstudiocode&color=007ACC)](https://marketplace.visualstudio.com/items?itemName=freerave.dotshare)
+[![VS Marketplace](https://img.shields.io/badge/VS%20Marketplace-Install-007ACC)](https://marketplace.visualstudio.com/items?itemName=freerave.dotshare)
 [![Open VSX](https://img.shields.io/open-vsx/v/freerave/dotshare?label=Open%20VSX&color=a60ee5)](https://open-vsx.org/extension/freerave/dotshare)
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.kareem2099%2Fdotshare-6ea8ff)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.kareem2099/dotshare)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/kareem2099/DotShare/blob/master/LICENSE)
@@ -39,7 +39,7 @@ MCP server · CLI · VS Code extension · free and open source
         │  create_draft
         ▼
    Draft ──preview_draft──▶ Preview ──you approve──▶ publish_draft ──▶ X · LinkedIn · Bluesky · Mastodon
-                              │                            │              Telegram · Discord · Dev.to
+                              │                            │              Telegram · Discord · Dev.to · YouTube
                               │ exact text, limits,        │
                               │ images, X cost             ▼
                               └── any edit = new preview   receipts + journal (retry-safe)
@@ -142,6 +142,7 @@ Upgrading an existing library? Stop active publications, run `dotshare-agent sec
 ### 📊 Productivity
 - **Drafts** for social posts, articles and Gists.
 - **Analytics** for share counts and success rates per platform.
+- **AI disclosure**: say whether AI helped with a post. X, YouTube and Dev.to show their own AI label, and other platforms get a short line at the end.
 - **Smart hashtags** from your project, commits and tech stack (skipped where they don't help, such as Discord).
 - **Saved API sets** to switch between accounts.
 - Interface available in **English, Arabic and Russian**.
@@ -159,6 +160,7 @@ Upgrading an existing library? Stop active publications, run `dotshare-agent sec
 | 📱 **Telegram** | ✅ | — | 10 | ✅ | ✅ | Bot token + chat ID |
 | 💬 **Discord** | ✅ | — | 10 | ✅ | — | Webhook URL |
 | 👨‍💻 **Dev.to** | Articles | — | Cover image URL | — | — | API key |
+| ▶️ **YouTube** | Videos | — | — | ✅ | — | Google sign-in ([guide](https://github.com/kareem2099/DotShare/blob/master/docs/YOUTUBE.md)) |
 | ⚡ **GitHub Gist** | Snippets | — | — | — | — | GitHub sign-in |
 
 ---
@@ -232,6 +234,14 @@ In your server, open **Channel settings → Integrations → Webhooks**, create 
 <summary><b>👨‍💻 Dev.to</b></summary>
 
 Generate a key under [Dev.to Settings → Extensions](https://dev.to/settings/extensions) and paste it into DotShare. Dev.to's API doesn't accept image uploads, so use publicly hosted image URLs in your article and cover image.
+</details>
+
+<details>
+<summary><b>▶️ YouTube</b></summary>
+
+Click **Connect with Google** on the YouTube card and choose your channel. DotShare asks only for permission to upload videos, and separately for playlists if you turn them on. Choose a thumbnail, or make one with your own Gemini or OpenAI key. If this version has no Google client yet, create a free one with the [step-by-step guide](https://github.com/kareem2099/DotShare/blob/master/docs/YOUTUBE.md).
+
+Videos are **private** unless you choose Unlisted or Public.
 </details>
 
 ---

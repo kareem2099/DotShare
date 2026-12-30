@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **YouTube**: upload a video with its title, description, tags and privacy from the sidebar, MCP server and CLI. You sign in with Google directly, and DotShare asks only for permission to upload. Add a thumbnail, and turn on playlists if you want to add videos to one or create one. Videos are private unless you choose otherwise, up to 2 GB, with progress and Cancel in VS Code. See [YouTube](docs/YOUTUBE.md).
+- **Short or regular video?** Choose a video and DotShare tells you which one YouTube will make of it, from its size and length, and how to get the other. Agents and the CLI see it in the preview.
+- **AI thumbnails** in the YouTube composer, made with your own Gemini or OpenAI key. Describe the picture, add text, choose the model, and see the result before you share.
+- **"Was AI used in this post?"** for every platform, in the sidebar, Library, MCP server, CLI and agent skill. X, YouTube and Dev.to show their own AI label; LinkedIn, Bluesky, Mastodon, Telegram and Discord have none, so a short line is added at the end. Nothing is added unless you choose it.
+
+### Fixed
+- The DotShare logo now shows on light pages, such as the VS Code Marketplace, where the white logo was invisible. The README no longer shows a "retired badge" for the Marketplace.
+
 ## [3.8.7] - 2026-12-22 — "In Motion"
 
 VS Code extension 3.8.7 and `dotshare-cli` 3.2.7. Videos on Bluesky and from the sidebar, and attachments that are really there when you press Share.

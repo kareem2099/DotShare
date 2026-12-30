@@ -3,6 +3,11 @@ const esbuild = require("esbuild");
 const production = process.argv.includes('--production');
 const watch = process.argv.includes('--watch');
 
+// DotShare's own Google client for YouTube, given at build time so it stays out of the
+// repository. Without one, users connect YouTube with their own client (docs/YOUTUBE.md).
+const googleClient = Object.fromEntries(['DOTSHARE_GOOGLE_CLIENT_ID', 'DOTSHARE_GOOGLE_CLIENT_SECRET']
+    .map(name => [`process.env.${name}`, JSON.stringify(process.env[name] || '')]));
+
 /** @type {import('esbuild').Plugin} */
 const esbuildProblemMatcherPlugin = {
     name: 'esbuild-problem-matcher',
@@ -37,6 +42,7 @@ async function main() {
         plugins: [esbuildProblemMatcherPlugin],
         define: {
             'process.env.NODE_ENV': production ? '"production"' : '"development"',
+            ...googleClient,
         },
     });
 
@@ -88,6 +94,7 @@ async function main() {
         sourcemap: !production,
         sourcesContent: false,
         outfile: 'out/cli/commands.js',
+        define: googleClient,
         logLevel: 'silent',
         plugins: [esbuildProblemMatcherPlugin],
     });
@@ -104,6 +111,7 @@ async function main() {
         sourcemap: !production,
         sourcesContent: false,
         outdir: 'out/agent',
+        define: googleClient,
         logLevel: 'silent',
         plugins: [esbuildProblemMatcherPlugin],
     });

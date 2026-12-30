@@ -162,6 +162,19 @@ export const PLATFORM_CONFIGS: Record<string, PlatformConfig> = {
         authType:         'api_key',
     },
 
+    youtube: {
+        name:             'YouTube',
+        icon:             '▶️',
+        maxChars:         5000, // The description
+        supportsThreads:  false,
+        supportsMedia:    true,
+        maxMediaCount:    1, // The video
+        supportsScheduling: false, // Direct upload only
+        workspaceType:    'social',
+        charCountMethod:  'standard',
+        authType:         'oauth2',
+    },
+
 
 
     gist: {

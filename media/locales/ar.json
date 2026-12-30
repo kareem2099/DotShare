@@ -110,5 +110,14 @@
   "appPassword": "كلمة مرور التطبيق",
   "usernameHandle": "اسم المستخدم / المعرف",
   "instanceUrl": "رابط السيرفر",
-  "savedApisIntro": "احفظ المفاتيح التي تستخدمها هذه المنصة الآن باسم، ثم بدّل بين الحسابات باستخدام Load."
+  "savedApisIntro": "احفظ المفاتيح التي تستخدمها هذه المنصة الآن باسم، ثم بدّل بين الحسابات باستخدام Load.",
+  "youtubeDesc": "ارفع الفيديوهات على قناتك",
+  "connectWithYoutube": "🔗 الربط مع Google",
+  "youtubeOwnClient": "استخدم عميل Google الخاص بك",
+  "youtubeOwnClientHelp": "أنشئ عميلًا مجانيًا من نوع \"Desktop app\" في Google Cloud، ونزّل ملف JSON الخاص به، ثم اختره هنا.",
+  "youtubeChooseFile": "اختيار ملف العميل",
+  "youtubeGuide": "الدليل خطوة بخطوة",
+  "youtubeTerms": "بالربط، أنت توافق على",
+  "youtubeTermsLink": "شروط خدمة YouTube",
+  "youtubePrivacyLink": "سياسة خصوصية DotShare"
 }

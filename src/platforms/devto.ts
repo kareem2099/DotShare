@@ -1,6 +1,7 @@
 import axios from 'axios';
 import * as path from 'path';
 import { Logger } from '../utils/Logger';
+import { AiDisclosure, devToAiLevel } from './ai-disclosure';
 import { POST_TIMEOUT_MS, failure, markNotSent } from './delivery';
 
 export interface DevToArticleData {
@@ -24,6 +25,7 @@ interface DevToArticlePayload {
         published: boolean;
         main_image?: string;
         description?: string;
+        ai_disclosure_level?: string;
     };
 }
 
@@ -116,6 +118,7 @@ export async function shareToDevTo(
         canonicalUrl?: string;
         /** Dev.to series name (must already exist on your account). */
         series?: string;
+        aiDisclosure?: AiDisclosure;
     }
 ): Promise<{ url: string; id: number }> {
     // Until the article request goes out, a failure has posted nothing.
@@ -167,6 +170,7 @@ export async function shareToDevTo(
                 ...(finalCoverImage           && { main_image:    finalCoverImage }),
                 ...(articleData.canonicalUrl  && { canonical_url: articleData.canonicalUrl }),
                 ...(articleData.series?.trim() && { series:       articleData.series.trim() }),
+                ...(articleData.aiDisclosure  && { ai_disclosure_level: devToAiLevel(articleData.aiDisclosure) }),
             },
         };
 

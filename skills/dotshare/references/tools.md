@@ -18,8 +18,11 @@ Used by `create_draft` (under `content`), `preview_post` and `publish_post`:
   posts: [{ text, media }, …],                 // …explicit thread parts (X, Bluesky, Mastodon)
   autoSplit: false,     // true: split long `text` into numbered parts mechanically
   firstComment: "…",    // LinkedIn only, ≤1250: posted right after, e.g. the link
-  overrides: { "<accountId>": { text?, media?, posts?, firstComment? } },
+  overrides: { "<accountId>": { text?, media?, posts?, firstComment?, aiDisclosure? } },  // aiDisclosure "none" leaves it out there
   addFooter: false,     // optional: leave out the accounts' saved footers this time
+  aiDisclosure: "assisted", // or "media" / "generated": what the user says AI did
+  video: { title, tags?, privacy, madeForKids?, notifySubscribers?,
+           thumbnail?, playlistId? | newPlaylist? },  // YouTube; see platforms.md
   article: { title, tags, published, description?, series?, canonicalUrl?, coverImage? }  // Dev.to
 }
 ```
@@ -32,6 +35,8 @@ Use either `posts` or `text`/`media`, not both. Prefer `posts` when you wrote th
 thread; `autoSplit` only for long text the user wants split as is. Media paths are
 local files inside the allowed media folders (relative paths are looked up there);
 Dev.to takes public HTTPS image URLs.
+
+`list_youtube_playlists({ accountId })` lists a channel's playlists for `playlistId`; read-only.
 
 ## Drafts
 
@@ -81,8 +86,8 @@ in facts or URLs.
   `get_operation { requestId }` reads one.
 - `get_post_stats { requestId }` or `{ draftId }`: likes, reposts, replies and quotes
   for something already published, per account and thread part, plus impressions on X
-  and views, reactions and comments on Dev.to. Read-only. Telegram and Discord have no
-  metrics; LinkedIn and X may refuse depending on the app's access, and X accounts
+  and views, reactions and comments on Dev.to. Read-only. Telegram, Discord and
+  YouTube uploads have no metrics; LinkedIn and X may refuse depending on the app's access, and X accounts
   through DotSuite have none. Numbers change, so say when they were checked.
 - Present stats as one small table per post, best-performing first, and only the
   columns that have numbers.

@@ -10,6 +10,7 @@ export const PLATFORM_SECRET_KEYS: Record<SocialPlatform, readonly string[]> = {
     bluesky: ['blueskyIdentifier', 'blueskyPassword'],
     mastodon: ['mastodonInstance', 'mastodonToken'],
     devto: ['devtoApiKey'],
+    youtube: ['youtubeAccount'],
 };
 export const ALL_SECRET_KEYS = [
     ...Object.values(PLATFORM_SECRET_KEYS).flat(),
