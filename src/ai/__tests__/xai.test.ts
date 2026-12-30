@@ -92,7 +92,7 @@ describe('xAI Provider', () => {
             (global.fetch as jest.Mock).mockResolvedValueOnce({
                 ok: true,
                 json: async () => ({
-                    data: [
+                    models: [
                         { id: 'grok-3', output_modalities: ['text'] },
                         { id: 'grok-3-mini', output_modalities: ['text'] },
                         { id: 'grok-2-latest', output_modalities: ['text'] }
@@ -111,7 +111,7 @@ describe('xAI Provider', () => {
             (global.fetch as jest.Mock).mockResolvedValueOnce({
                 ok: true,
                 json: async () => ({
-                    data: [
+                    models: [
                         { id: 'grok-3', output_modalities: ['text'] },
                         { id: 'grok-image-gen', output_modalities: ['image'] }
                     ]

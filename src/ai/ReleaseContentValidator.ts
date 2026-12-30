@@ -2,6 +2,8 @@ import { SocialPlatform } from '../types';
 import { ReleaseGenerationRequest } from '../types/dotshare-ai';
 import { parseFrontMatter } from '../utils/frontmatter-parser';
 import { validateDevTo } from '../utils/blog-validator';
+import { lengthIssues } from './platform-text';
+import { youTubeFields } from './youtube-text';
 import { codeBlockError, readCodeBlocks } from './ReleaseCodeEvidence';
 
 export interface ContentQualityResult {
@@ -22,12 +24,15 @@ export function validateReleaseContent(text: string, request: ReleaseGenerationR
         const issue = codeBlockError(block, request);
         if (issue) errors.push(issue);
     }
-    const allowedUrls = new Set((request.ctaLinks || []).map(link => link.url));
-    const urls = text.match(/https?:\/\/[^\s<>"'`]+/g) || [];
-    for (const raw of urls) {
-        // Strip Markdown closing punctuation only when it is not part of a selected URL.
-        const url = allowedUrls.has(raw) ? raw : raw.replace(/[),.;\]}]+$/, '');
-        if (!allowedUrls.has(url)) errors.push('Use only the exact selected CTA URLs; remove all other URLs.');
+    const urlsIn = (value: string) => value.match(/https?:\/\/[^\s<>"'`\]]+/g) || [];
+    // The user may also write a link in the topic.
+    const allowedUrls = [...(request.ctaLinks || []).map(link => link.url),
+        ...urlsIn(request.customPrompt || '').map(url => url.replace(/[^\p{L}\p{N}/]+$/u, ''))];
+    for (const url of urlsIn(text)) {
+        // After the link only a slash or the sentence's own punctuation may follow.
+        if (!allowedUrls.some(allowed => url.startsWith(allowed) && !/[\p{L}\p{N}]/u.test(url.slice(allowed.length)))) {
+            errors.push('Use only the exact selected CTA URLs; remove all other URLs.');
+        }
     }
     const evidence = [request.context.gitDiffSummary, ...(request.context.changelogNotes || []),
         ...(request.context.releaseDocuments || []).filter(doc => doc.kind !== 'planned').map(doc => doc.content)].join('\n');
@@ -45,7 +50,9 @@ export function validateReleaseContent(text: string, request: ReleaseGenerationR
             : new RegExp(`\\b${number}\\b`).test(evidence.replace(/(\d),(?=\d{3}\b)/g, '$1'));
         if (!supported) errors.push(`Remove unsupported numeric claim: ${match[0]}.`);
     }
-    if (/ground[ -]truth|prompt builder|project context|according to (?:the )?(?:prompt|instructions)/i.test(body)) {
+    // A project can really be about one of these, and then its own notes say so.
+    const internal = body.match(/ground[ -]truth|prompt builder|project context|according to (?:the )?(?:prompt|instructions)/gi) || [];
+    if (internal.some(term => !fileEvidence.toLowerCase().includes(term.toLowerCase()))) {
         errors.push('Remove internal prompt and context terminology from the article.');
     }
     if (request.context.scope === 'release' && /only working[ -]tree change|(?:current|local) (?:uncommitted|working[ -]tree) (?:changes?|diff)|\(uncommitted\)/i.test(body)) {
@@ -53,6 +60,14 @@ export function validateReleaseContent(text: string, request: ReleaseGenerationR
     }
     if (/no credential material|(?:impossible|guaranteed)\s+(?:to|security)|(?:forged|malicious) action cannot|completely (?:secure|safe)/i.test(body)) {
         warnings.push('Review absolute security claims against the supplied implementation and its documented limits.');
+    }
+    warnings.push(...lengthIssues(platform === 'youtube' ? youTubeFields(text).description : text, platform, request.threadMode));
+    if (platform === 'youtube') {
+        const fields = youTubeFields(text);
+        if (!fields.description) errors.push('Write the video description after the header.');
+        // Warnings, so one repair is tried but a usable description is never thrown away.
+        if (!fields.title) warnings.push('Add the video title to the header.');
+        if (!fields.tags.length) warnings.push('Add the video tags to the header.');
     }
     if (platform === 'devto') {
         if (!parsed.hasFrontmatter) errors.push('Start with YAML frontmatter containing title, description, tags and published: false.');

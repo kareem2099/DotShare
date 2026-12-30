@@ -4,14 +4,14 @@ import { PostData, GenerateContentOptions } from '../types';
 import { HashtagService } from '../services/HashtagService';
 import { buildProjectContext } from '../utils/contextBuilder';
 import { Logger } from '../utils/Logger';
-import { GenerationError, requireGeneratedText } from './GenerationError';
+import { AI_TIMEOUT_MS, GenerationError, requireGeneratedText } from './GenerationError';
 
 export async function generatePost(apiKey: string, modelName: string): Promise<PostData | null> {
     if (!modelName) throw new Error('Claude model is required.');
     const context = await buildProjectContext();
     if (!context) return null;
 
-    const client = new Anthropic({ apiKey, timeout: 90_000, maxRetries: 1 });
+    const client = new Anthropic({ apiKey, timeout: AI_TIMEOUT_MS, maxRetries: 1 });
     try {
         const message = await client.messages.create({
             model: modelName,
@@ -63,15 +63,15 @@ export async function generateCustomContent(
         throw new Error('Claude model is required.');
     }
 
-    const client = new Anthropic({ apiKey, timeout: 90_000, maxRetries: 1 });
+    const client = new Anthropic({ apiKey, timeout: AI_TIMEOUT_MS, maxRetries: 1 });
     try {
         const message = await client.messages.create({
             model: model,
             max_tokens: options?.maxTokens || 2000,
             messages: [{ role: 'user', content: prompt }]
         });
-        if (message.stop_reason === 'max_tokens') throw new GenerationError('Claude returned an incomplete article.', true);
-        if (message.stop_reason === 'refusal') throw new GenerationError('Claude did not generate the requested article.');
+        if (message.stop_reason === 'max_tokens') throw new GenerationError('Claude stopped before the text was complete.', true);
+        if (message.stop_reason === 'refusal') throw new GenerationError('Claude declined to write this text.');
         return requireGeneratedText(message.content.filter(block => block.type === 'text').map(block => block.text).join('\n'));
     } catch (error: unknown) {
         const errorMessage = error instanceof Error ? error.message : String(error);
@@ -86,8 +86,9 @@ export async function getAvailableModels(apiKey: string): Promise<string[]> {
     }
 
     try {
-        const client = new Anthropic({ apiKey, timeout: 90_000, maxRetries: 1 });
-        const response = await client.models.list();
+        const client = new Anthropic({ apiKey, timeout: 30_000, maxRetries: 1 });
+        // Without a limit only the 20 newest are listed.
+        const response = await client.models.list({ limit: 1000 });
         return response.data.map(m => m.id);
     } catch (error: unknown) {
         const errorMessage = error instanceof Error ? error.message : String(error);

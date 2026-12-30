@@ -617,6 +617,13 @@ function setMakingThumbnail(making: boolean, status = ''): void {
     const line = get('youtube-ai-status'); if (line) line.textContent = status;
     updateShareBtn();
 }
+/** Generating again replaces the AI's own text, never something the user typed. */
+function fillFromAi(id: string, value?: string): void {
+    const input = get<HTMLInputElement>(id);
+    if (!input || !value || (input.value.trim() && input.value !== input.dataset.fromAi)) return;
+    input.value = value;
+    input.dataset.fromAi = value;
+}
 function fillYouTubeFields(fields?: Partial<YouTubeForm>): void {
     const set = (id: string, value: string): void => { const input = get<HTMLInputElement | HTMLSelectElement>(id); if (input) input.value = value; };
     set('youtube-title', fields?.title || ''); set('youtube-tags', fields?.tags?.join(', ') || '');
@@ -843,7 +850,7 @@ get('ai-release-scope')?.addEventListener('change', () => {
     refreshReleaseContext();
 });
 get('ai-release-tag')?.addEventListener('change', refreshReleaseContext);
-let lastGeneratedTone: PostTone = 'professional';
+let lastGeneratedTone: PostTone | undefined;
 
 function getSelectedAiModelCredentials(): { provider: string; apiKey?: string; model: string } | undefined {
     const activeTab = document.querySelector<HTMLElement>('.tab-btn.active[data-provider]');
@@ -1084,11 +1091,13 @@ function openDotShareAiModal(): void {
     }
 
     // Default tone: use lastGeneratedTone if user changed tone, else platform default
-    const defaultTone = lastGeneratedTone || (isBlogWs ? 'full_markdown_article' : plat === 'linkedin' ? 'professional' : 'casual_build_in_public');
+    const defaultTone = (isBlogWs || lastGeneratedTone !== 'full_markdown_article' ? lastGeneratedTone : undefined) || (isBlogWs ? 'full_markdown_article' : plat === 'linkedin' ? 'professional' : 'casual_build_in_public');
     document.querySelectorAll<HTMLElement>('.ai-tone-pill').forEach(pill => {
         const toneVal = pill.getAttribute('data-tone');
         const radio = pill.querySelector<HTMLInputElement>('input[type="radio"]');
         const isMatch = toneVal === defaultTone;
+        // An article only fits the Dev.to page.
+        if (toneVal === 'full_markdown_article') pill.style.display = isBlogWs ? '' : 'none';
         pill.classList.toggle('active', isMatch);
         if (radio) radio.checked = isMatch;
     });
@@ -1125,6 +1134,12 @@ function resetDotShareAiModalBtn(): void {
         aiGenBtn.disabled = releaseContextLoading || !releaseContextAvailable;
         aiGenBtn.textContent = releaseContextLoading ? 'Reading release…' : releaseContextAvailable ? '✨ Generate with DotShare AI' : 'Release unavailable';
     }
+}
+
+/** The attached files, for new AI text that fills `count` posts. */
+function keptMedia(count: number): string[][] {
+    const media = threadPosts.map(post => [...post.mediaFilePaths]);
+    return [...media.slice(0, count - 1), media.slice(count - 1).flat()];
 }
 
 function populateThreadFromParts(parts: string[], media: string[][] = []): void {
@@ -2121,7 +2136,9 @@ window.addEventListener('message', (event: MessageEvent) => {
                                 deepseek: 'DeepSeek',
                                 openrouter: 'OpenRouter'
                             };
-                            opt.textContent = `Enter your ${providerLabels[provider] || provider} API key to load models`;
+                            opt.textContent = msg.hadKey
+                                ? `Could not load models. Check your ${providerLabels[provider] || provider} API key and connection`
+                                : `Enter your ${providerLabels[provider] || provider} API key to load models`;
                             select.appendChild(opt);
 
                         }
@@ -2178,7 +2195,7 @@ window.addEventListener('message', (event: MessageEvent) => {
                 if (result.qualityWarnings?.length) toast(result.qualityWarnings.join(' '), 'warning', 12000);
 
                 const isThreadsWorkspace = window.__PLATFORM_DATA__?.workspaceType === 'threads';
-                const isBlogWorkspace = window.__PLATFORM_DATA__?.workspaceType === 'blogs' || result.platform === 'devto' || !!result.frontmatter;
+                const isBlogWorkspace = window.__PLATFORM_DATA__?.workspaceType === 'blogs' || result.platform === 'devto';
 
                 if (isBlogWorkspace) {
                     const blogBody = get<HTMLTextAreaElement>('blog-body');
@@ -2211,12 +2228,16 @@ window.addEventListener('message', (event: MessageEvent) => {
                     updateBlogStats();
                     updateBlogPublishButtonsState();
                 } else if (result.isThread && result.threadParts && result.threadParts.length > 0) {
-                    populateThreadFromParts(result.threadParts);
+                    populateThreadFromParts(result.threadParts, keptMedia(result.threadParts.length));
                 } else if (isThreadsWorkspace) {
                     // Single post on threads workspace (e.g. single tweet on X) -> populate as single post in thread composer
-                    populateThreadFromParts([result.rawContent]);
+                    populateThreadFromParts([result.rawContent], keptMedia(1));
                 } else if (textarea) {
                     textarea.value = result.rawContent;
+                    if (isYouTube) {
+                        fillFromAi('youtube-title', result.frontmatter?.title);
+                        fillFromAi('youtube-tags', result.frontmatter?.tags?.join(', '));
+                    }
                     textarea.dispatchEvent(new Event('input'));
                     updateCharCounter();
                     updateShareBtn();
@@ -2233,7 +2254,7 @@ window.addEventListener('message', (event: MessageEvent) => {
                         tldr_bulletin: 'TL;DR',
                         full_markdown_article: 'Full Article (Dev.to)'
                     };
-                    toneLabel.textContent = `✨ ${toneNameMap[lastGeneratedTone] || 'AI'}`;
+                    toneLabel.textContent = `✨ ${toneNameMap[lastGeneratedTone || ''] || 'AI'}`;
                     toneBar.style.display = 'inline-flex';
                 }
 

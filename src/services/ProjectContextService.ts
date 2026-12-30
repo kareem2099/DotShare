@@ -184,8 +184,8 @@ export class ProjectContextService {
             const content = await this.readProjectFile(workspacePath, file, repository);
             if (content.trim()) {
                 const parsed = this.extractLatestChangelogSection(content, version);
-                if (repository && !repository.releaseTag && repository.scope === 'release' &&
-                    parsed.version === repository.baseTag?.replace(/^v/, '')) {
+                if (repository && !repository.releaseTag && parsed.version &&
+                    [repository.baseTag, ...repository.availableTags].some(tag => tag?.replace(/^v/, '') === parsed.version)) {
                     return { notes: [], warnings: ['The changelog describes the preceding tag; its old release notes were excluded.'] };
                 }
                 return parsed;
@@ -194,7 +194,7 @@ export class ProjectContextService {
         return { version, notes: [] };
     }
 
-    /** Preserve complete multiline entries and select the exact tagged version when available. */
+    /** Preserve complete multiline entries. The exact tagged version when given; otherwise the unreleased notes, or else the newest version. */
     public static extractLatestChangelogSection(content: string, requestedVersion?: string): ChangelogParseResult {
         let version: string | undefined;
         let capturing = false;
@@ -204,15 +204,22 @@ export class ProjectContextService {
         for (const raw of content.split(/\r?\n/)) {
             const line = raw.trim();
             const heading = /^##\s+.*?\bv?(\d+\.\d+(?:\.\d+)?(?:-[\w.]+)?)/i.exec(line);
+            const unreleased = !heading && /^##\s+\[?unreleased\b/i.test(line);
+            if (heading || unreleased || line === '---') {
+                flush();
+                // An empty "Unreleased" section, or one with only its subheadings, is skipped.
+                if (capturing && (version || notes.some(note => !/^\[.*\]$/.test(note)))) break;
+                notes.length = 0;
+            }
+            if (unreleased) { capturing = !requestedVersion; continue; }
             if (heading) {
-                if (capturing) { flush(); break; }
                 if (requestedVersion && heading[1] !== requestedVersion) continue;
                 capturing = true;
                 version = heading[1];
                 continue;
             }
             if (!capturing) continue;
-            if (line === '---') { flush(); break; }
+            if (line === '---') continue;
             if (!line) { flush(); continue; }
             if (/^#{3,4}\s/.test(line)) {
                 flush(); notes.push(`[${line.replace(/^#+\s+/, '')}]`); continue;
@@ -225,6 +232,7 @@ export class ProjectContextService {
         }
         flush();
         const warnings: string[] = [];
+        if (!version && notes.length) warnings.push('These notes are from the changelog\'s Unreleased section: this version is not published yet.');
         if (requestedVersion && !version) warnings.push(`No changelog section found for ${requestedVersion}; other versions were excluded.`);
         const bounded: string[] = [];
         let characters = 0;
@@ -235,6 +243,16 @@ export class ProjectContextService {
             bounded.push(this.sanitizeSnippetSecrets(note).sanitized); characters += note.length;
         }
         return { version: version || requestedVersion, notes: bounded, warnings };
+    }
+
+    /** The web page of a repository written in any form that package.json or Git accepts. */
+    public static repositoryPage(value?: string): string | undefined {
+        const text = value?.trim().replace(/^git\+/, '').replace(/[./]+$/, '').replace(/\.git$/, '');
+        const short = /^(?:(github|gitlab|bitbucket):)?([\w.-]+\/[\w.-]+)$/.exec(text || '');
+        if (short) return `https://${short[1] === 'bitbucket' ? 'bitbucket.org' : `${short[1] || 'github'}.com`}/${short[2]}`;
+        // The part before "@" can hold a token.
+        const full = /^(?:(?:https?|ssh|git):\/\/)?(?:[^@/]*@)?([\w.-]+\.\w+)(?::\d+)?[:/](.+)$/.exec(text || '');
+        return full ? `https://${full[1]}/${full[2]}` : undefined;
     }
 
     /**
@@ -266,11 +284,7 @@ export class ProjectContextService {
                     if (dependencies[dependency]) techStack.push(technology);
                 }
                 if (pkgJson.engines?.vscode) techStack.push('VS Code');
-                if (typeof pkgJson.repository === 'string') {
-                    pkgRepo = pkgJson.repository;
-                } else if (pkgJson.repository?.url) {
-                    pkgRepo = pkgJson.repository.url.replace(/^git\+/, '').replace(/\.git$/, '');
-                }
+                pkgRepo = this.repositoryPage(typeof pkgJson.repository === 'string' ? pkgJson.repository : pkgJson.repository?.url) || '';
             } catch {
                 // Ignore json parse failure
             }
@@ -290,7 +304,7 @@ export class ProjectContextService {
 
                 if (!pkgName && nameMatch) pkgName = nameMatch[1];
                 if (!pkgDesc && descMatch) pkgDesc = descMatch[1];
-                if (!pkgRepo && repoMatch) pkgRepo = repoMatch[1];
+                if (!pkgRepo && repoMatch) pkgRepo = this.repositoryPage(repoMatch[1]) || '';
             } catch {
                 // Ignore parse failure
             }
@@ -339,12 +353,12 @@ export class ProjectContextService {
         let repoUrl = pkgRepo;
 
         if (content) {
-            if (!projectName) {
-                const titleMatch = content.match(/^#\s+(.+)$/m);
-                if (titleMatch) {
-                    projectName = titleMatch[1].replace(/^[^\w\s]+/, '').trim();
-                }
-            }
+            const title = content.match(/^#\s+(.+)$/m)?.[1].replace(/^[^\p{L}\p{N}]+/u, '').trim();
+            // Package names are lower case; the README has the name as people write it.
+            const shortTitle = title?.split(/\s+[—–|-]\s+|:/)[0].trim();
+            const letters = (name = '') => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+            if (!projectName) projectName = title || '';
+            else if (shortTitle && letters(shortTitle) === letters(projectName)) projectName = shortTitle;
 
             if (!description) {
                 const descMatch = content.match(/(?:\*{1,2}|_{1,2})(?:[\w\s,!.—-]+)(?:\*{1,2}|_{1,2})/);
@@ -354,10 +368,10 @@ export class ProjectContextService {
             }
 
             if (!repoUrl) {
-                const urlMatch = content.match(/https:\/\/github\.com\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+/);
-                if (urlMatch) {
-                    repoUrl = urlMatch[0];
-                }
+                // The first link can be to someone else's project, so the Git remote decides when there is one.
+                const links = [...content.matchAll(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+/g)].map(match => this.repositoryPage(match[0])!);
+                const origin = repository && this.repositoryPage((await repository.git(['config', '--get', 'remote.origin.url'], true)).trim());
+                repoUrl = (origin ? links.find(link => link.toLowerCase() === origin.toLowerCase()) : links[0]) || '';
             }
 
 

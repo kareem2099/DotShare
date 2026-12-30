@@ -1,6 +1,16 @@
 import { ProjectContextService } from '../ProjectContextService';
 
 describe('ProjectContextService', () => {
+    it.each([
+        ['owner/repo', 'https://github.com/owner/repo'],
+        ['gitlab:owner/repo', 'https://gitlab.com/owner/repo'],
+        ['git+https://github.com/owner/repo.git', 'https://github.com/owner/repo'],
+        ['git@github.com:owner/repo.git', 'https://github.com/owner/repo'],
+        ['ssh://git@gitlab.com:22/group/sub/repo.git', 'https://gitlab.com/group/sub/repo'],
+        ['https://user:secret@github.com/owner/repo', 'https://github.com/owner/repo'],
+        ['../local/repo', undefined], ['', undefined],
+    ])('finds the web page of %s', (value, page) => expect(ProjectContextService.repositoryPage(value)).toBe(page));
+
     describe('extractLatestChangelogSection', () => {
         it('should correctly extract version and notes from markdown changelog', () => {
             const sampleChangelog = `
@@ -46,6 +56,16 @@ describe('ProjectContextService', () => {
             expect(result.notes).toContain('[Added]');
             expect(result.notes).toContain('Added DotShare AI Release Copilot.');
             expect(result.notes).toContain('Added Multi-Tone support.');
+        });
+
+        it('prefers unreleased notes to an older version, unless a version is asked for', () => {
+            const changelog = '## [Unreleased]\n\n### Added\n- New thing.\n\n---\n\n## [1.0.0]\n- Old thing.';
+            const latest = ProjectContextService.extractLatestChangelogSection(changelog);
+            expect(latest).toMatchObject({ version: undefined, notes: ['[Added]', 'New thing.'] });
+            expect(latest.warnings?.[0]).toContain('not published yet');
+            expect(ProjectContextService.extractLatestChangelogSection(changelog, '1.0.0')).toMatchObject({ version: '1.0.0', notes: ['Old thing.'] });
+            const empty = changelog.replace('- New thing.', '');
+            expect(ProjectContextService.extractLatestChangelogSection(empty)).toMatchObject({ version: '1.0.0', notes: ['Old thing.'] });
         });
 
         it('should return empty array if no version heading is found', () => {

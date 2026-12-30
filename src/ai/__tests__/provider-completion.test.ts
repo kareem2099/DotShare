@@ -19,7 +19,7 @@ it('rejects incomplete OpenAI output and accepts only completed nonempty text', 
     mockOpenAI.mockResolvedValueOnce({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output_text: 'Partial' });
     await expect(openai('fake-key', 'prompt', options)).rejects.toMatchObject({ retryWithMoreTokens: true });
     mockOpenAI.mockResolvedValueOnce({ status: 'completed', output_text: '' });
-    await expect(openai('fake-key', 'prompt', options)).rejects.toThrow('no article text');
+    await expect(openai('fake-key', 'prompt', options)).rejects.toThrow('returned no text');
     mockOpenAI.mockResolvedValueOnce({ status: 'completed', output_text: 'Complete article' });
     await expect(openai('fake-key', 'prompt', options)).resolves.toBe('Complete article');
 });
@@ -42,5 +42,5 @@ it.each([['DeepSeek', deepseek], ['xAI', xai]])('detects incomplete and empty %s
     (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: async () => ({ choices: [{ finish_reason: 'length', message: { content: 'Partial' } }] }) });
     await expect(generate('fake-key', 'prompt', options)).rejects.toMatchObject({ retryWithMoreTokens: true });
     (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: async () => ({ choices: [] }) });
-    await expect(generate('fake-key', 'prompt', options)).rejects.toThrow('no article text');
+    await expect(generate('fake-key', 'prompt', options)).rejects.toThrow('returned no text');
 });

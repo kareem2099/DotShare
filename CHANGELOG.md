@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After your third published post, DotShare asks once whether you'd like to star it on GitHub, in your language. "Later" brings it back one more time, "Don't ask again" ends it. The count stays on your computer. `dotshare-agent setup` shows the link in one line when you run it in a terminal.
 
 ### Fixed
+- **DotShare AI fills in a YouTube video's title and tags**, not only its description. Anything you typed yourself stays. With the "Full Article" style, nothing appeared at all.
+- **DotShare AI no longer stops with "incomplete" on models that think before they write**, which is most current ones. The thinking used up the small limit set for short posts.
+- **DotShare AI writes threads for Bluesky and Mastodon**, not only X. The option was there but did nothing.
+- DotShare AI checks the length for each platform, asks once for a shorter text, and tells you if it's still too long. If that second try fails, you keep the first text.
+- No more stray `**` in Telegram, LinkedIn, X, Bluesky and Mastodon posts, which show Markdown as it is.
+- xAI Grok's model list loads again, and Claude's shows every model. If a list can't load, DotShare says so instead of asking for a key you already added.
+- For current or uncommitted work, DotShare AI reads the changelog's Unreleased section. It used to describe the last published version, or nothing.
+- A selected link followed by punctuation such as `!` or `،` no longer makes the generation fail, and a link you write in the topic is allowed.
+- Generating a post in the thread composer keeps the files you attached.
+- The style that fits the platform is chosen first, and "Full Article" appears only for Dev.to.
+- The project's name is written as in its README, and its repository link is found in every form `package.json` allows, never from someone else's link in the README.
 - **Running `dotshare-agent setup --client claude` again after an upgrade works**, and keeps your allowed media folders and accounts directory. It used to stop and suggest `--replace`, which removed the folders. Setup for Cursor and Antigravity keeps them too, along with your other settings for DotShare.
 
 ### Security
